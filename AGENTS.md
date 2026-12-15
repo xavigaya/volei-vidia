@@ -13,7 +13,7 @@ Volei VidIA: aplicació per generar estadístiques de partits de voleibol a part
   - `src/dvw/`: importació i exportació DataVolley.
   - `src/recognition/`: anàlisi assistida (sistemes de joc, acta, calibració, revisió de jugades).
 - `supabase/migrations/`: migracions SQL numerades (`0018_...sql`, la següent lliure). No modifiquis mai una migració ja fusionada a `main`; crea'n una de nova.
-- Base de dades: el projecte Supabase és `zirtqifcjefgziqsfxrr`. El servidor MCP de `.mcp.json` hi apunta en mode de només lectura (`read_only=true`). Qualsevol canvi d'esquema s'escriu primer com a migració a `supabase/migrations/` i entra per PR. Aplicar-la a la base de dades és una acció que no es pot desfer sobre dades reals: cap agent ho fa sense el vistiplau explícit del responsable humà. Les consultes de només lectura (esquema, registres, avisos de seguretat) es poden fer sense demanar-ho.
+- Base de dades: el projecte Supabase és `zirtqifcjefgziqsfxrr`. El servidor MCP de `.mcp.json` hi apunta amb permís d'escriptura: el límit el posa aquesta norma, no la connexió. Qualsevol canvi d'esquema s'escriu primer com a migració a `supabase/migrations/` i entra per PR. Aplicar-la a la base de dades és una acció que no es pot desfer sobre dades reals: cap agent ho fa sense el vistiplau explícit del responsable humà. Les consultes de només lectura (esquema, registres, avisos de seguretat) es poden fer sense demanar-ho.
 - `vision/`: eina local en Python `vidia-vision` (detecció de jugadors, pilota i àudio al vídeo).
 - `docs/reconeixement-jugades.md`: document de disseny i **pla per etapes** del reconeixement de jugades. Mantén-ne l'estat al dia quan acabis una etapa.
 
