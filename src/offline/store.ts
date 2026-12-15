@@ -7,16 +7,30 @@ const STORE = 'kv';
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
+// IndexedDB hi és però no s'ha pogut obrir (p. ex. una fallada temporal o
+// una altra pestanya que bloqueja l'actualització). Es torna a intentar a la
+// pròxima crida, i mentrestant no es pot garantir cap esborrat.
+let idbOpenFailed = false;
+
 function openDb(): Promise<IDBDatabase | null> {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve) => {
+    const failed = () => {
+      idbOpenFailed = true;
+      dbPromise = null;
+      resolve(null);
+    };
     try {
+      // Sense IndexedDB (o inutilitzable des del principi): es fa servir localStorage
       if (typeof indexedDB === 'undefined') return resolve(null);
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-      req.onblocked = () => resolve(null);
+      req.onsuccess = () => {
+        idbOpenFailed = false;
+        resolve(req.result);
+      };
+      req.onerror = failed;
+      req.onblocked = failed;
     } catch {
       resolve(null);
     }
@@ -119,6 +133,9 @@ export async function kvClear(): Promise<void> {
     /* sense emmagatzematge */
   }
   const db = await openDb();
+  // Si IndexedDB no s'ha pogut obrir, les dades antigues hi poden continuar:
+  // el bloqueig es manté fins que s'esborrin de debò
+  if (!db && idbOpenFailed) throw new Error("IndexedDB: no s'ha pogut obrir per esborrar-la");
   if (db) {
     await new Promise<void>((resolve, reject) => {
       try {

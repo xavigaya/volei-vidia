@@ -16,6 +16,7 @@ function memoryLocalStorage() {
 
 // IndexedDB mínim: les transaccions d'escriptura acaben bé o s'avorten
 let txOutcome: 'complete' | 'abort' = 'complete';
+let openOutcome: 'success' | 'error' = 'success';
 const idbData = new Map<unknown, unknown>();
 
 function fakeIndexedDb() {
@@ -43,7 +44,10 @@ function fakeIndexedDb() {
   return {
     open: () => {
       const req: Record<string, unknown> = { result: db };
-      setTimeout(() => (req.onsuccess as () => void)?.());
+      setTimeout(() => {
+        const handler = openOutcome === 'error' ? req.onerror : req.onsuccess;
+        (handler as () => void)?.();
+      });
       return req;
     },
   };
@@ -56,6 +60,7 @@ async function freshStore() {
 
 beforeEach(() => {
   txOutcome = 'complete';
+  openOutcome = 'success';
   idbData.clear();
   vi.stubGlobal('localStorage', memoryLocalStorage());
   vi.stubGlobal('indexedDB', fakeIndexedDb());
@@ -109,5 +114,31 @@ describe('esborrat de les dades del dispositiu', () => {
     txOutcome = 'complete';
     await store.kvClear();
     expect(store.kvBlocked()).toBe(false);
+  });
+
+  test('si IndexedDB no es pot obrir, es manté el bloqueig i es torna a provar en reobrir-la', async () => {
+    // Dades antigues ja desades a IndexedDB
+    idbData.set('match:m', { antic: true });
+    openOutcome = 'error';
+    const store = await freshStore();
+    await expect(store.kvClear()).rejects.toThrow();
+    expect(store.kvBlocked()).toBe(true);
+
+    // La base torna a estar disponible: les dades antigues no han de reaparèixer
+    openOutcome = 'success';
+    expect(await store.kvGet('match:m')).toBeUndefined();
+    await store.kvClear();
+    expect(store.kvBlocked()).toBe(false);
+    expect(idbData.has('match:m')).toBe(false);
+    expect(await store.kvGet('match:m')).toBeUndefined();
+  });
+
+  test('sense IndexedDB al navegador, l’esborrat de localStorage és suficient', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+    const store = await freshStore();
+    await store.kvSet('owner', 'A');
+    await store.kvClear();
+    expect(store.kvBlocked()).toBe(false);
+    expect(await store.kvGet('owner')).toBeUndefined();
   });
 });

@@ -4,7 +4,11 @@ import { signOutSafely, type SignOutDeps } from './signOut';
 function deps(over: Partial<SignOutDeps> = {}) {
   const calls: string[] = [];
   const d: SignOutDeps = {
-    pending: async () => 0,
+    lock: (on) => calls.push(on ? 'lock' : 'unlock'),
+    pending: async () => {
+      calls.push('pending');
+      return 0;
+    },
     confirmLoss: () => true,
     authSignOut: async () => {
       calls.push('authSignOut');
@@ -26,13 +30,14 @@ describe('tancament de sessió', () => {
     const { d, calls } = deps({ confirmLoss });
     expect(await signOutSafely(d)).toEqual({ status: 'done' });
     expect(confirmLoss).not.toHaveBeenCalled();
-    expect(calls).toEqual(['stopSync', 'authSignOut', 'wipe']);
+    expect(calls).toEqual(['lock', 'pending', 'stopSync', 'authSignOut', 'wipe', 'unlock']);
   });
 
   test('si l’usuari cancel·la, es conserven la sessió i la cua', async () => {
     const { d, calls } = deps({ pending: async () => 3, confirmLoss: () => false });
     expect(await signOutSafely(d)).toEqual({ status: 'cancelled' });
-    expect(calls).toEqual([]);
+    // Només es bloqueja i es desbloqueja: ni la sessió ni la cua es toquen
+    expect(calls).toEqual(['lock', 'unlock']);
   });
 
   test('amb canvis pendents i confirmació, tanca la sessió', async () => {
@@ -48,7 +53,7 @@ describe('tancament de sessió', () => {
       authSignOut: async () => ({ error: { message: 'Failed to fetch' } }),
     });
     expect(await signOutSafely(d)).toEqual({ status: 'failed', message: 'Failed to fetch' });
-    expect(calls).toEqual(['stopSync', 'resumeSync']);
+    expect(calls).toEqual(['lock', 'pending', 'stopSync', 'resumeSync', 'unlock']);
   });
 
   test('si la crida llança una excepció, tampoc s’esborra res', async () => {
@@ -68,5 +73,39 @@ describe('tancament de sessió', () => {
       },
     });
     expect(await signOutSafely(d)).toEqual({ status: 'wipeFailed', message: 'avortat' });
+  });
+
+  test('els canvis nous es bloquegen des d’abans del recompte fins al final', async () => {
+    const order: string[] = [];
+    let locked = false;
+    const { d } = deps({
+      lock: (on) => {
+        locked = on;
+        order.push(on ? 'lock' : 'unlock');
+      },
+      pending: async () => {
+        order.push(`pending(locked=${locked})`);
+        return 0;
+      },
+      authSignOut: async () => {
+        order.push(`authSignOut(locked=${locked})`);
+        return { error: null };
+      },
+      wipe: async () => {
+        order.push(`wipe(locked=${locked})`);
+      },
+    });
+    await signOutSafely(d);
+    expect(order).toEqual(['lock', 'pending(locked=true)', 'authSignOut(locked=true)', 'wipe(locked=true)', 'unlock']);
+  });
+
+  test('si el recompte llança una excepció, es desbloqueja igualment', async () => {
+    const { d, calls } = deps({
+      pending: async () => {
+        throw new Error('disc');
+      },
+    });
+    await expect(signOutSafely(d)).rejects.toThrow('disc');
+    expect(calls).toEqual(['lock', 'unlock']);
   });
 });

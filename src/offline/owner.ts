@@ -25,11 +25,11 @@ export type OwnerResult =
   | 'adopted' // cua antiga sense propietari que és clarament seva
   | 'quarantined'; // cua antiga sense propietari que no se sap de qui és
 
-// Una cua antiga és d'aquest usuari només si té insercions i totes les ha
-// creades ell. Sense aquesta prova no s'envia en nom seu.
+// Una cua antiga és d'aquest usuari només si totes les operacions són
+// insercions creades per ell: la resta d'operacions no porten autoria i
+// podrien ser d'un altre usuari. Sense aquesta prova no s'envia en nom seu.
 export function isOwnedBy(ops: Op[], userId: string): boolean {
-  const inserts = ops.filter((o) => o.kind === 'insert_event');
-  return inserts.length > 0 && inserts.every((o) => o.kind === 'insert_event' && o.row.created_by === userId);
+  return ops.length > 0 && ops.every((o) => o.kind === 'insert_event' && o.row.created_by === userId);
 }
 
 // Deixa les dades del dispositiu a punt per a userId. Si la neteja falla, es
@@ -61,4 +61,32 @@ export async function ensureOwner(userId: string, store: OwnerStore = deviceStor
   }
   await store.set(OWNER_KEY, userId);
   return result;
+}
+
+export interface DeviceOutbox {
+  owner(): string | null;
+  deactivate(): void;
+  reset(): void;
+  activate(userId: string): void;
+}
+
+// Prepara el dispositiu per a la sessió actual abans d'enviar res en nom seu.
+// Quan l'usuari canvia, la cua en memòria sempre es descarta i es torna a
+// llegir del disc: una altra pestanya pot haver canviat el propietari, i
+// llavors ensureOwner retorna 'same' però la memòria encara és de l'anterior.
+export async function prepareDevice(
+  userId: string | null,
+  outbox: DeviceOutbox,
+  ensure: (userId: string) => Promise<OwnerResult> = ensureOwner,
+): Promise<void> {
+  if (!userId) {
+    outbox.deactivate();
+    return;
+  }
+  if (outbox.owner() === userId) return;
+  outbox.deactivate();
+  outbox.reset();
+  await ensure(userId);
+  outbox.reset();
+  outbox.activate(userId);
 }

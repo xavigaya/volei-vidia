@@ -91,4 +91,17 @@ describe('enviament de la cua', () => {
     expect(insert).toHaveBeenCalledTimes(1);
     expect(disk.get('outbox')).toBeUndefined();
   });
+
+  test('mentre es tanca la sessió no s’admeten canvis nous', async () => {
+    const outbox = await freshOutbox();
+    outbox.freezeOutbox(true);
+    expect(outbox.outboxFrozen()).toBe(true);
+    await expect(outbox.enqueue(op(1))).rejects.toThrow('signing_out');
+    expect(await outbox.pendingCount()).toBe(0);
+
+    // Si es cancel·la o falla, es tornen a admetre
+    outbox.freezeOutbox(false);
+    await outbox.enqueue(op(1));
+    expect(await outbox.pendingCount()).toBe(1);
+  });
 });

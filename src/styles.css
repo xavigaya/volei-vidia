@@ -195,6 +195,18 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 }
 .auth-card { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 18px; padding: 28px; }
 .auth-card.wide { max-width: 640px; }
+/* Capa que impedeix fer canvis mentre es tanca la sessió */
+.signing-out {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  color: var(--text);
+  font-weight: 600;
+}
 .auth-brand { display: flex; align-items: center; gap: 14px; }
 .auth-brand p { margin: 2px 0 0; }
 .auth-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding-top: 14px; }

@@ -11,6 +11,8 @@ let flushing: Promise<void> | null = null;
 let owner: string | null = null;
 // Augmenta en cada canvi de sessió: un lot d'una sessió anterior s'atura
 let epoch = 0;
+// Es tanca la sessió: no s'admeten canvis nous fins que acabi o es cancel·li
+let frozen = false;
 const listeners = new Set<() => void>();
 
 function load(): Promise<void> {
@@ -49,6 +51,8 @@ export function currentOps(): Op[] {
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 export async function enqueue(op: NewOp): Promise<void> {
+  // Els punts d'entrada (useMatch) ja ho comproven abans de canviar res
+  if (frozen) throw new Error('signing_out');
   await load();
   ops = enqueueOp(ops, { ...op, id: newId() } as Op);
   await save();
@@ -131,6 +135,16 @@ export function deactivateOutbox() {
 
 export function outboxOwner(): string | null {
   return owner;
+}
+
+// Impedeix (o torna a permetre) canvis nous mentre es tanca la sessió
+export function freezeOutbox(on: boolean) {
+  frozen = on;
+  emit();
+}
+
+export function outboxFrozen(): boolean {
+  return frozen;
 }
 
 export async function retryFailed() {

@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { kvClear } from '../offline/store';
-import { ensureOwner } from '../offline/owner';
-import { activateOutbox, deactivateOutbox, flush, outboxOwner, pendingCount, resetOutbox } from '../offline/outbox';
+import { prepareDevice } from '../offline/owner';
+import { activateOutbox, deactivateOutbox, flush, freezeOutbox, outboxOwner, pendingCount, resetOutbox } from '../offline/outbox';
 import { signOutSafely } from './signOut';
 
 interface AuthState {
@@ -23,33 +23,26 @@ async function wipeLocalData() {
   resetOutbox();
 }
 
-// Comprova que les dades del dispositiu són de qui té la sessió abans de
-// deixar-les fer servir i d'enviar la cua en nom seu.
-async function prepareDevice(session: Session | null): Promise<void> {
-  if (!session) {
-    deactivateOutbox();
-    return;
-  }
-  const userId = session.user.id;
-  if (outboxOwner() === userId) return;
-  deactivateOutbox();
-  const result = await ensureOwner(userId);
-  if (result !== 'same') resetOutbox();
-  activateOutbox(userId);
-}
+const deviceOutbox = {
+  owner: outboxOwner,
+  deactivate: deactivateOutbox,
+  reset: resetOutbox,
+  activate: activateOutbox,
+};
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [storageError, setStorageError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   // Les comprovacions es fan una darrere l'altra, en l'ordre dels canvis de sessió
   const chain = useRef<Promise<void>>(Promise.resolve());
 
   function apply(next: Session | null, isCancelled: () => boolean) {
     chain.current = chain.current.then(async () => {
       try {
-        await prepareDevice(next);
+        await prepareDevice(next?.user.id ?? null, deviceOutbox);
         if (isCancelled()) return;
         setStorageError(null);
         setSession(next);
@@ -80,6 +73,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function signOut() {
     const userId = session?.user.id ?? null;
     const result = await signOutSafely({
+      lock: (on) => {
+        freezeOutbox(on);
+        setSigningOut(on);
+      },
       pending: async () => {
         await flush();
         return pendingCount();
@@ -117,7 +114,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
   }
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      {signingOut && (
+        // Tapa la interfície: no es poden fer canvis mentre es tanca la sessió
+        <div className="signing-out" role="status" aria-live="polite">
+          {t('auth.signingOut')}
+        </div>
+      )}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthState {

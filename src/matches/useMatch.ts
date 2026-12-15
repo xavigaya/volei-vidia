@@ -13,7 +13,7 @@ import {
   type MatchState,
 } from '../engine/match';
 import { cached } from '../offline/store';
-import { enqueue, flush, getOps, subscribe } from '../offline/outbox';
+import { enqueue, flush, getOps, subscribe, outboxFrozen } from '../offline/outbox';
 import { mergePending, type EventRowPayload } from '../offline/queue';
 
 export const MATCH_SELECT =
@@ -165,6 +165,8 @@ export function useMatch(matchId: string) {
     ): Promise<AppendResult> => {
       const state = stateRef.current;
       if (!state || !match) return { ok: false, error: new Error('not_loaded') };
+      // Mentre es tanca la sessió no s'admeten canvis (s'esborrarien sense avís)
+      if (outboxFrozen()) return { ok: false, error: new Error('signing_out') };
       const ev = typeof input === 'function' ? input(state) : input;
       let next: MatchState;
       try {
@@ -203,7 +205,7 @@ export function useMatch(matchId: string) {
   );
 
   const undo = useCallback(async () => {
-    if (!match || events.length === 0) return;
+    if (!match || events.length === 0 || outboxFrozen()) return;
     const last = events[events.length - 1];
     const remaining = events.slice(0, -1);
     setEvents(remaining);
@@ -216,7 +218,7 @@ export function useMatch(matchId: string) {
   // Canvia l'instant de vídeo d'un esdeveniment
   const setEventTime = useCallback(
     async (seq: number, time: number | null) => {
-      if (!match) return;
+      if (!match || outboxFrozen()) return;
       setEvents((list) => list.map((e) => (e.seq === seq ? { ...e, videoTime: time } : e)));
       await enqueue({ kind: 'event_time', matchId: match.id, seq, time });
     },
@@ -227,8 +229,9 @@ export function useMatch(matchId: string) {
   // Es reprodueix tot el partit amb la correcció: si alguna acció posterior
   // deixa de ser vàlida, no es desa i es retorna el primer problema.
   const editEvent = useCallback(
-    async (seq: number, data: MatchEventData): Promise<{ ok: true } | { ok: false; seq: number; error: EngineError }> => {
+    async (seq: number, data: MatchEventData): Promise<{ ok: true } | { ok: false; seq: number; error: EngineError | Error }> => {
       if (!match || !rules) return { ok: false, seq, error: new EngineError('needs_lineup') };
+      if (outboxFrozen()) return { ok: false, seq, error: new Error('signing_out') };
       const before = new Set(replay(events, rules, rosters).errors.map((e) => e.seq));
       const next = events.map((e) => (e.seq === seq ? ({ ...data, seq: e.seq, set: e.set, videoTime: e.videoTime, at: e.at } as MatchEvent) : e));
       const fresh = replay(next, rules, rosters).errors.filter((e) => !before.has(e.seq));
