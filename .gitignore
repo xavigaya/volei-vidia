@@ -6,3 +6,8 @@ dist
 .DS_Store
 /android/
 /src-tauri/target/
+
+# Vídeos i dades de partits reals (vegeu AGENTS.md)
+*.mp4
+vision/*paquet_*.json
+*.deteccions.json
