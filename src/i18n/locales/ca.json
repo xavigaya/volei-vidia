@@ -43,7 +43,14 @@
     "haveAccount": "Ja tens compte? Inicia la sessió",
     "noAccount": "No tens compte? Crea'n un",
     "checkEmail": "T'hem enviat un correu per confirmar el compte. Obre l'enllaç i torna aquí.",
-    "passwordHint": "Mínim 8 caràcters"
+    "passwordHint": "Mínim 8 caràcters",
+    "signOutPending_one": "Hi ha {{count}} canvi que encara no s'ha desat al servidor. Si tanques la sessió es perdrà, perquè s'esborren les dades desades en aquest dispositiu. Vols tancar-la igualment?",
+    "signOutPending_other": "Hi ha {{count}} canvis que encara no s'han desat al servidor. Si tanques la sessió es perdran, perquè s'esborren les dades desades en aquest dispositiu. Vols tancar-la igualment?",
+    "signingOut": "Tancant la sessió…",
+    "signOutFailed": "No s'ha pogut tancar la sessió ({{message}}). Les dades i els canvis pendents es conserven. Torna-ho a provar.",
+    "wipeFailed": "La sessió s'ha tancat, però no s'han pogut esborrar les dades d'aquest dispositiu ({{message}}). Queden bloquejades i s'esborraran en tornar a entrar.",
+    "storageBlocked": "No s'han pogut esborrar les dades desades en aquest dispositiu per un usuari anterior ({{message}}). No es poden fer servir fins que s'esborrin.",
+    "retry": "Torna-ho a provar"
   },
   "nav": {
     "home": "Inici",
@@ -83,7 +90,8 @@
     "deleteClub": "Elimina el club i totes les seves dades",
     "deleteClubConfirm": "Escriu el nom del club per confirmar-ho:",
     "noClubsSuper": "Encara no hi ha cap club. Crea’n un.",
-    "noClubsInvite": "Encara no formes part de cap club. Demana a l’administrador del teu club (o de la plataforma) que t’hi convidi amb aquest correu."
+    "noClubsInvite": "Encara no formes part de cap club. Demana a l’administrador del teu club (o de la plataforma) que t’hi convidi amb aquest correu.",
+    "logoInvalid": "El logotip ha de ser PNG, JPEG o WebP i com a màxim d'1 MB."
   },
   "home": {
     "welcome": "Benvingut/da a {{club}}",

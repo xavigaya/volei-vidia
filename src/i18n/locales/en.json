@@ -43,7 +43,14 @@
     "haveAccount": "Already have an account? Sign in",
     "noAccount": "No account? Create one",
     "checkEmail": "We sent you an email to confirm your account. Open the link and come back here.",
-    "passwordHint": "At least 8 characters"
+    "passwordHint": "At least 8 characters",
+    "signOutPending_one": "There is {{count}} change that has not been saved to the server yet. If you sign out it will be lost, because the data stored on this device is deleted. Sign out anyway?",
+    "signOutPending_other": "There are {{count}} changes that have not been saved to the server yet. If you sign out they will be lost, because the data stored on this device is deleted. Sign out anyway?",
+    "signingOut": "Signing out…",
+    "signOutFailed": "Could not sign out ({{message}}). Your data and pending changes are kept. Please try again.",
+    "wipeFailed": "You have been signed out, but the data on this device could not be deleted ({{message}}). It stays locked and will be deleted when you sign in again.",
+    "storageBlocked": "The data stored on this device by a previous user could not be deleted ({{message}}). It cannot be used until it is deleted.",
+    "retry": "Try again"
   },
   "nav": {
     "home": "Home",
@@ -83,7 +90,8 @@
     "deleteClub": "Delete the club and all its data",
     "deleteClubConfirm": "Type the club name to confirm:",
     "noClubsSuper": "There are no clubs yet. Create one.",
-    "noClubsInvite": "You are not part of any club yet. Ask your club (or platform) administrator to invite you with this email."
+    "noClubsInvite": "You are not part of any club yet. Ask your club (or platform) administrator to invite you with this email.",
+    "logoInvalid": "The logo must be PNG, JPEG or WebP and at most 1 MB."
   },
   "home": {
     "welcome": "Welcome to {{club}}",

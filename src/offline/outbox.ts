@@ -7,6 +7,12 @@ const KEY = 'outbox';
 let ops: Op[] = [];
 let loaded: Promise<void> | null = null;
 let flushing: Promise<void> | null = null;
+// Usuari validat en nom del qual s'envia la cua (null: no s'envia res)
+let owner: string | null = null;
+// Augmenta en cada canvi de sessió: un lot d'una sessió anterior s'atura
+let epoch = 0;
+// Es tanca la sessió: no s'admeten canvis nous fins que acabi o es cancel·li
+let frozen = false;
 const listeners = new Set<() => void>();
 
 function load(): Promise<void> {
@@ -45,6 +51,8 @@ export function currentOps(): Op[] {
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 export async function enqueue(op: NewOp): Promise<void> {
+  // Els punts d'entrada (useMatch) ja ho comproven abans de canviar res
+  if (frozen) throw new Error('signing_out');
   await load();
   ops = enqueueOp(ops, { ...op, id: newId() } as Op);
   await save();
@@ -79,12 +87,17 @@ async function send(op: Op): Promise<{ message: string; code?: string } | null> 
 }
 
 // Envia els canvis en ordre. S'atura al primer error de xarxa; els altres
-// errors es marquen a l'operació perquè l'usuari decideixi.
+// errors es marquen a l'operació perquè l'usuari decideixi. No envia res si
+// no hi ha un propietari validat, i s'atura si la sessió canvia a mig lot.
 export function flush(): Promise<void> {
+  if (!owner) return Promise.resolve();
   if (flushing) return flushing;
-  flushing = (async () => {
+  const myEpoch = epoch;
+  const stale = () => epoch !== myEpoch;
+  const run = (async () => {
     await load();
     for (const op of [...ops]) {
+      if (stale()) return;
       if (op.error) continue;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
       let err: { message: string; code?: string } | null;
@@ -93,14 +106,45 @@ export function flush(): Promise<void> {
       } catch (e) {
         err = { message: (e as Error).message };
       }
+      if (stale()) return;
       if (err && isNetworkError(err)) break;
       ops = err ? ops.map((o) => (o.id === op.id ? { ...o, error: err!.message } : o)) : ops.filter((o) => o.id !== op.id);
       await save();
     }
   })().finally(() => {
-    flushing = null;
+    if (flushing === run) flushing = null;
   });
-  return flushing;
+  flushing = run;
+  return run;
+}
+
+// Comença a enviar la cua en nom d'un usuari ja validat (vegeu owner.ts)
+export function activateOutbox(userId: string) {
+  if (owner !== userId) epoch++;
+  owner = userId;
+  // Fora del callback d'autenticació de Supabase, que no admet crides niuades
+  setTimeout(() => void flush(), 0);
+}
+
+// Deixa d'enviar: atura el lot en curs i no n'inicia cap fins a tornar a activar-la
+export function deactivateOutbox() {
+  owner = null;
+  epoch++;
+  flushing = null;
+}
+
+export function outboxOwner(): string | null {
+  return owner;
+}
+
+// Impedeix (o torna a permetre) canvis nous mentre es tanca la sessió
+export function freezeOutbox(on: boolean) {
+  frozen = on;
+  emit();
+}
+
+export function outboxFrozen(): boolean {
+  return frozen;
 }
 
 export async function retryFailed() {
@@ -112,6 +156,22 @@ export async function retryFailed() {
 export async function discardFailed() {
   ops = ops.filter((o) => !o.error);
   await save();
+}
+
+// Nombre de canvis que encara no han arribat al servidor
+export async function pendingCount(): Promise<number> {
+  await load();
+  return ops.length;
+}
+
+// Oblida la cua en memòria i atura el lot en curs. La pròxima lectura la
+// torna a carregar del disc (on kvClear l'haurà esborrada, si s'escau).
+export function resetOutbox() {
+  epoch++;
+  flushing = null;
+  ops = [];
+  loaded = null;
+  emit();
 }
 
 // Sincronització automàtica: en recuperar la connexió i periòdicament

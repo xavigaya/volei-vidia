@@ -43,7 +43,14 @@
     "haveAccount": "¿Ya tienes cuenta? Inicia sesión",
     "noAccount": "¿No tienes cuenta? Crea una",
     "checkEmail": "Te hemos enviado un correo para confirmar la cuenta. Abre el enlace y vuelve aquí.",
-    "passwordHint": "Mínimo 8 caracteres"
+    "passwordHint": "Mínimo 8 caracteres",
+    "signOutPending_one": "Hay {{count}} cambio que todavía no se ha guardado en el servidor. Si cierras la sesión se perderá, porque se borran los datos guardados en este dispositivo. ¿Quieres cerrarla igualmente?",
+    "signOutPending_other": "Hay {{count}} cambios que todavía no se han guardado en el servidor. Si cierras la sesión se perderán, porque se borran los datos guardados en este dispositivo. ¿Quieres cerrarla igualmente?",
+    "signingOut": "Cerrando la sesión…",
+    "signOutFailed": "No se ha podido cerrar la sesión ({{message}}). Los datos y los cambios pendientes se conservan. Vuelve a intentarlo.",
+    "wipeFailed": "La sesión se ha cerrado, pero no se han podido borrar los datos de este dispositivo ({{message}}). Quedan bloqueados y se borrarán al volver a entrar.",
+    "storageBlocked": "No se han podido borrar los datos guardados en este dispositivo por un usuario anterior ({{message}}). No se pueden usar hasta que se borren.",
+    "retry": "Vuelve a intentarlo"
   },
   "nav": {
     "home": "Inicio",
@@ -83,7 +90,8 @@
     "deleteClub": "Eliminar el club y todos sus datos",
     "deleteClubConfirm": "Escribe el nombre del club para confirmarlo:",
     "noClubsSuper": "Todavía no hay ningún club. Crea uno.",
-    "noClubsInvite": "Todavía no formas parte de ningún club. Pide al administrador de tu club (o de la plataforma) que te invite con este correo."
+    "noClubsInvite": "Todavía no formas parte de ningún club. Pide al administrador de tu club (o de la plataforma) que te invite con este correo.",
+    "logoInvalid": "El logotipo debe ser PNG, JPEG o WebP y de 1 MB como máximo."
   },
   "home": {
     "welcome": "Bienvenido/a a {{club}}",
