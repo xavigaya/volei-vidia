@@ -44,7 +44,11 @@
     "noAccount": "¿No tienes cuenta? Crea una",
     "checkEmail": "Te hemos enviado un correo para confirmar la cuenta. Abre el enlace y vuelve aquí.",
     "passwordHint": "Mínimo 8 caracteres",
-    "signOutPending": "Hay {{count}} cambios que todavía no se han enviado al servidor (no hay conexión). Si cierras la sesión se perderán, porque se borran los datos guardados en este dispositivo. ¿Quieres cerrarla igualmente?"
+    "signOutPending": "Hay {{count}} cambios que todavía no se han guardado en el servidor. Si cierras la sesión se perderán, porque se borran los datos guardados en este dispositivo. ¿Quieres cerrarla igualmente?",
+    "signOutFailed": "No se ha podido cerrar la sesión ({{message}}). Los datos y los cambios pendientes se conservan. Vuelve a intentarlo.",
+    "wipeFailed": "La sesión se ha cerrado, pero no se han podido borrar los datos de este dispositivo ({{message}}). Quedan bloqueados y se borrarán al volver a entrar.",
+    "storageBlocked": "No se han podido borrar los datos guardados en este dispositivo por un usuario anterior ({{message}}). No se pueden usar hasta que se borren.",
+    "retry": "Vuelve a intentarlo"
   },
   "nav": {
     "home": "Inicio",

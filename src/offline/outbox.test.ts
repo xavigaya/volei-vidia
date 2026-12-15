@@ -1,0 +1,94 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import type { EventRowPayload } from './queue';
+
+// Enviaments controlats: cada crida queda pendent fins que la prova la resol
+const pendingSends: Array<(r: { error: null }) => void> = [];
+const insert = vi.fn(() => new Promise<{ error: null }>((resolve) => pendingSends.push(resolve)));
+
+vi.mock('../lib/supabase', () => ({
+  supabase: { from: () => ({ insert }) },
+}));
+
+const disk = new Map<string, unknown>();
+vi.mock('./store', () => ({
+  kvGet: async (k: string) => disk.get(k),
+  kvSet: async (k: string, v: unknown) => {
+    disk.set(k, v);
+  },
+  isNetworkError: () => false,
+}));
+
+const row = (seq: number): EventRowPayload => ({
+  match_id: 'm', club_id: 'c', seq, set_number: 1, type: 'point', data: {}, video_time: null, created_by: 'A',
+});
+const op = (seq: number) => ({ kind: 'insert_event' as const, matchId: 'm', seq, row: row(seq) });
+
+// Espera que les promeses pendents avancin
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+async function freshOutbox() {
+  vi.resetModules();
+  return import('./outbox');
+}
+
+beforeEach(() => {
+  disk.clear();
+  insert.mockClear();
+  pendingSends.length = 0;
+});
+
+describe('enviament de la cua', () => {
+  test('sense propietari validat no s’envia res', async () => {
+    const outbox = await freshOutbox();
+    await outbox.enqueue(op(1));
+    await outbox.flush();
+    expect(insert).not.toHaveBeenCalled();
+    expect(await outbox.pendingCount()).toBe(1);
+  });
+
+  test('amb propietari validat s’envia', async () => {
+    const outbox = await freshOutbox();
+    await outbox.enqueue(op(1));
+    outbox.activateOutbox('A');
+    const done = outbox.flush();
+    await tick();
+    pendingSends.shift()!({ error: null });
+    await done;
+    expect(insert).toHaveBeenCalledTimes(1);
+    expect(await outbox.pendingCount()).toBe(0);
+  });
+
+  test('si la sessió canvia a mig lot, la resta no s’envia', async () => {
+    const outbox = await freshOutbox();
+    await outbox.enqueue(op(1));
+    await outbox.enqueue(op(2));
+    outbox.activateOutbox('A');
+    const done = outbox.flush();
+    await tick();
+    expect(insert).toHaveBeenCalledTimes(1);
+
+    // Canvi de sessió mentre la primera operació és en camí
+    outbox.deactivateOutbox();
+    pendingSends.shift()!({ error: null });
+    await done;
+    await tick();
+    expect(insert).toHaveBeenCalledTimes(1);
+  });
+
+  test('resetOutbox atura el lot en curs i no torna a desar la cua antiga', async () => {
+    const outbox = await freshOutbox();
+    await outbox.enqueue(op(1));
+    await outbox.enqueue(op(2));
+    outbox.activateOutbox('A');
+    const done = outbox.flush();
+    await tick();
+
+    outbox.deactivateOutbox();
+    outbox.resetOutbox();
+    disk.clear(); // el que faria kvClear
+    pendingSends.shift()!({ error: null });
+    await done;
+    expect(insert).toHaveBeenCalledTimes(1);
+    expect(disk.get('outbox')).toBeUndefined();
+  });
+});

@@ -44,7 +44,11 @@
     "noAccount": "No tens compte? Crea'n un",
     "checkEmail": "T'hem enviat un correu per confirmar el compte. Obre l'enllaç i torna aquí.",
     "passwordHint": "Mínim 8 caràcters",
-    "signOutPending": "Hi ha {{count}} canvis que encara no s'han enviat al servidor (no hi ha connexió). Si tanques la sessió es perdran, perquè s'esborren les dades desades en aquest dispositiu. Vols tancar-la igualment?"
+    "signOutPending": "Hi ha {{count}} canvis que encara no s'han desat al servidor. Si tanques la sessió es perdran, perquè s'esborren les dades desades en aquest dispositiu. Vols tancar-la igualment?",
+    "signOutFailed": "No s'ha pogut tancar la sessió ({{message}}). Les dades i els canvis pendents es conserven. Torna-ho a provar.",
+    "wipeFailed": "La sessió s'ha tancat, però no s'han pogut esborrar les dades d'aquest dispositiu ({{message}}). Queden bloquejades i s'esborraran en tornar a entrar.",
+    "storageBlocked": "No s'han pogut esborrar les dades desades en aquest dispositiu per un usuari anterior ({{message}}). No es poden fer servir fins que s'esborrin.",
+    "retry": "Torna-ho a provar"
   },
   "nav": {
     "home": "Inici",

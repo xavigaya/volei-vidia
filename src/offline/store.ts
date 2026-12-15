@@ -26,7 +26,38 @@ function openDb(): Promise<IDBDatabase | null> {
 
 const LS_PREFIX = 'svidia.kv.';
 
+// Marca d'esborrat pendent: mentre hi és, les dades desades no es poden
+// llegir ni escriure (poden ser d'un altre usuari). Es posa en començar
+// kvClear i només es treu quan la neteja acaba bé, també entre execucions.
+const WIPE_MARK = 'svidia.wipePending';
+
+function readWipeMark(): boolean {
+  try {
+    return localStorage.getItem(WIPE_MARK) === '1';
+  } catch {
+    return false;
+  }
+}
+
+let blocked = readWipeMark();
+
+function setWipeMark(on: boolean) {
+  blocked = on;
+  try {
+    if (on) localStorage.setItem(WIPE_MARK, '1');
+    else localStorage.removeItem(WIPE_MARK);
+  } catch {
+    /* sense emmagatzematge: la marca només es manté en memòria */
+  }
+}
+
+// Les dades desades estan bloquejades per una neteja que no ha acabat
+export function kvBlocked(): boolean {
+  return blocked;
+}
+
 export async function kvGet<T>(key: string): Promise<T | undefined> {
+  if (blocked) return undefined;
   const db = await openDb();
   if (!db) {
     try {
@@ -48,6 +79,7 @@ export async function kvGet<T>(key: string): Promise<T | undefined> {
 }
 
 export async function kvSet<T>(key: string, value: T): Promise<void> {
+  if (blocked) return;
   const db = await openDb();
   if (!db) {
     try {
@@ -74,7 +106,10 @@ export async function kvSet<T>(key: string, value: T): Promise<void> {
 // de canvis). Es fa en tancar la sessió perquè la persona que faci servir el
 // mateix dispositiu després no pugui llegir dades del club (hi ha menors).
 // Les preferències de la interfície i l'adreça del servidor es mantenen.
+// Si la neteja falla, la promesa es rebutja i les dades queden bloquejades
+// (kvGet no retorna res i kvSet no escriu) fins que una neteja acabi bé.
 export async function kvClear(): Promise<void> {
+  setWipeMark(true);
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
@@ -84,18 +119,20 @@ export async function kvClear(): Promise<void> {
     /* sense emmagatzematge */
   }
   const db = await openDb();
-  if (!db) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
+  if (db) {
+    await new Promise<void>((resolve, reject) => {
+      try {
+        const tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('IndexedDB: error en esborrar'));
+        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB: esborrat avortat'));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+  setWipeMark(false);
 }
 
 // Error de xarxa (no hi ha connexió o el servidor no respon)
