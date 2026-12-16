@@ -1,7 +1,7 @@
 {
   "name": "volei-vidia",
   "private": true,
-  "version": "0.10.7",
+  "version": "0.10.8",
   "description": "Volei VidIA — estadístiques de voleibol amb vídeo, compatible amb DataVolley",
   "type": "module",
   "scripts": {
@@ -25,7 +25,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-i18next": "^15.5.0",
-    "react-router-dom": "^7.6.0",
+    "react-router-dom": "^7.18.7",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
