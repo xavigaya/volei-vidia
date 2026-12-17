@@ -108,6 +108,9 @@ function closingPair(prev: SideSkill, last: SideSkill, winner: Side | null): [Ev
   return null;
 }
 
+// Dorsal desconegut durant la simulació: fora del rang dels dorsals vàlids (0-99)
+const UNKNOWN_PLAYER = -1;
+
 export function planRally(state: MatchState, ctx: SuggestContext, touches: TouchInput[], winner: Side | null = null): PlannedTouch[] {
   const out: PlannedTouch[] = [];
   const rally: Action[] = [];
@@ -152,8 +155,8 @@ export function planRally(state: MatchState, ctx: SuggestContext, touches: Touch
     });
     // Per als tocs següents es fa servir el que hi ha (proposat o triat). Un
     // jugador o una qualificació que falten no aturen la seqüència de fonaments
-    // (0 = dorsal desconegut, que no és al camp; la qualificació compta com a neutra)
-    rally.push({ side, player: player ?? 0, skill, evaluation: input.evaluation ?? '!' });
+    // (la qualificació compta com a neutra)
+    rally.push({ side, player: player ?? UNKNOWN_PLAYER, skill, evaluation: input.evaluation ?? '!' });
   });
   proposeClosing(out, touches, winner);
   return out;

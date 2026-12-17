@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyEvent, initialState, type MatchEventData } from '../engine/match';
-import { prepareBatch } from './batch';
+import { addEvents, prepareBatch } from './batch';
 
 const H = { positions: [1, 2, 3, 4, 5, 6], liberos: [] };
 const A = { positions: [11, 12, 13, 14, 15, 16], liberos: [] };
@@ -43,3 +43,13 @@ describe('lot d\'esdeveniments', () => {
     expect(r.ok && r.events[0].set).toBe(1);
   });
 });
+
+describe('incorporació dels esdeveniments desats', () => {
+  it('no duplica els que una recàrrega ja ha portat', () => {
+    const ev = (seq: number) => ({ type: 'point', side: 'H', seq, set: 1 }) as const;
+    const list = [ev(1), ev(2)];
+    expect(addEvents(list, [ev(2), ev(3)]).map((e) => e.seq)).toEqual([1, 2, 3]);
+    expect(addEvents(list, [ev(1), ev(2)])).toBe(list);
+  });
+});
+

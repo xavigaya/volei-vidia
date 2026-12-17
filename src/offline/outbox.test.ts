@@ -10,9 +10,18 @@ vi.mock('../lib/supabase', () => ({
 }));
 
 const disk = new Map<string, unknown>();
+// Fa fallar el proper desament estricte (p. ex. sense espai)
+let failNextStrict = false;
 vi.mock('./store', () => ({
   kvGet: async (k: string) => disk.get(k),
   kvSet: async (k: string, v: unknown) => {
+    disk.set(k, v);
+  },
+  kvSetStrict: async (k: string, v: unknown) => {
+    if (failNextStrict) {
+      failNextStrict = false;
+      throw new Error('quota');
+    }
     disk.set(k, v);
   },
   isNetworkError: () => false,
@@ -120,5 +129,15 @@ describe('operacions en bloc', () => {
     await expect(outbox.enqueueMany([op(1), op(2)])).rejects.toThrow('signing_out');
     expect(disk.get('outbox')).toBeUndefined();
     outbox.freezeOutbox(false);
+  });
+
+  test('si no es pot desar, la cua no canvia i es pot tornar a provar sense duplicats', async () => {
+    const outbox = await freshOutbox();
+    failNextStrict = true;
+    await expect(outbox.enqueueMany([op(1), op(2)])).rejects.toThrow('quota');
+    expect(await outbox.pendingCount()).toBe(0);
+    await outbox.enqueueMany([op(1), op(2)]);
+    expect(await outbox.pendingCount()).toBe(2);
+    expect((disk.get('outbox') as unknown[]).length).toBe(2);
   });
 });

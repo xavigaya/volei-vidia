@@ -78,19 +78,21 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
     setSaving(error ? 'error' : 'idle');
     if (error) setMsg({ ok: false, text: error.message });
   }, [match.id]);
-  const changeReview = (f: (rv: ReviewState) => ReviewState) => {
-    if (!canEdit) return;
+  // Retorna si s'ha aplicat el canvi
+  const changeReview = (f: (rv: ReviewState) => ReviewState): boolean => {
+    if (!canEdit || codingSave.current) return false;
     const nextReview = f(structuredClone(review));
     // Les jugades ja codificades al partit no es poden canviar d'ordre ni treure
     const coded = (set: number) => codedPoints(m.state, set);
     if (!codedOrderKept(list, workList(det, nextReview, acta), coded)) {
       setMsg({ ok: false, text: t('recognition.review.codedLocked') });
-      return;
+      return false;
     }
     setReview(nextReview);
     setSaving('pending');
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => void persist(), 800);
+    return true;
   };
   useEffect(
     () => () => {
@@ -113,7 +115,10 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
       return;
     }
     const hasReview = Object.keys(review.rallies).length > 0 || review.added.length > 0;
-    if (det && hasReview && !window.confirm(t('recognition.review.replace'))) return;
+    // Amb punts ja codificats, la relació entre les jugades noves i el marcador pot canviar
+    const anyCoded = list.some((w) => w.set != null && codedPoints(m.state, w.set) > 0);
+    if (det && anyCoded && !window.confirm(t('recognition.review.replaceCoded'))) return;
+    if (det && hasReview && !anyCoded && !window.confirm(t('recognition.review.replace'))) return;
     const fresh = emptyReview();
     const { error } = await supabase
       .from('vision_reviews')
@@ -187,6 +192,12 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
   const drafts = useRef(new Map<string, Draft>());
   const [coderReady, setCoderReady] = useState(false);
   const [coderSaving, setCoderSaving] = useState(false);
+  // Còpia immediata (els gestors no esperen el render següent)
+  const codingSave = useRef(false);
+  const onCoderSaving = useCallback((v: boolean) => {
+    codingSave.current = v;
+    setCoderSaving(v);
+  }, []);
   // Jugades que ja tenen accions al partit: no es poden descartar ni moure
   const isCoded = (w: WorkRally) => w.set != null && w.index != null && w.index < codedPoints(m.state, w.set);
 
@@ -204,25 +215,26 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
   }, [cur]);
 
   // --- Accions de revisió ----------------------------------------------------
-  const setStatus = (w: WorkRally, status: 'ok' | 'rejected' | 'pending') => {
+  const setStatus = (w: WorkRally, status: 'ok' | 'rejected' | 'pending'): boolean => {
     if (w.detected) {
       const id = w.detected.id;
-      changeReview((rv) => {
+      return changeReview((rv) => {
         rv.rallies[id] = { ...(rv.rallies[id] ?? {}), status };
         return rv;
       });
-    } else if (status === 'rejected') {
-      const id = w.key.slice(1);
-      changeReview((rv) => ({ ...rv, added: rv.added.filter((a) => a.id !== id) }));
     }
+    if (status === 'rejected') {
+      const id = w.key.slice(1);
+      return changeReview((rv) => ({ ...rv, added: rv.added.filter((a) => a.id !== id) }));
+    }
+    return true;
   };
   const next = () => setCurrent((i) => Math.min(i + 1, Math.max(visible.length - 1, 0)));
   const prev = () => setCurrent((i) => Math.max(i - 1, 0));
   const decide = (status: 'ok' | 'rejected') => {
     if (!cur) return;
-    setStatus(cur, status);
     // Amb el filtre de pendents, la jugada desapareix de la llista: no cal avançar
-    if (!onlyPending) next();
+    if (setStatus(cur, status) && !onlyPending) next();
   };
   const setBound = (which: 'start' | 'end') => {
     if (!cur || now == null) return;
@@ -255,8 +267,8 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
     const start = Math.round(now * 10) / 10;
     const id = Math.random().toString(36).slice(2, 9);
     const set = setFilter === 'all' ? setAt(list, start) : setFilter;
-    changeReview((rv) => ({ ...rv, added: [...rv.added, { id, set, start, end: start + 6 }] }));
-    setMsg({ ok: true, text: t('recognition.review.addedHelp') });
+    const added = changeReview((rv) => ({ ...rv, added: [...rv.added, { id, set, start, end: start + 6 }] }));
+    if (added) setMsg({ ok: true, text: t('recognition.review.addedHelp') });
   };
 
   // Teclat (quan no s'escriu en un camp). El codificador de tocs té prioritat.
@@ -489,7 +501,7 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                       draftKey={`${det?.importedAt ?? ''}:${cur.key}`}
                       keys={coderKeys}
                       onReady={setCoderReady}
-                      onSaving={setCoderSaving}
+                      onSaving={onCoderSaving}
                       onSaved={() => {
                         // Avança una sola vegada, a la jugada que ve després de la desada
                         const at = visible.findIndex((w) => w.key === cur.key);

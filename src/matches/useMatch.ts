@@ -14,7 +14,7 @@ import {
 } from '../engine/match';
 import { cached } from '../offline/store';
 import { enqueue, enqueueMany, flush, getOps, subscribe, outboxFrozen } from '../offline/outbox';
-import { prepareBatch, type BatchItem } from './batch';
+import { addEvents, prepareBatch, type BatchItem } from './batch';
 import { mergePending, type EventRowPayload } from '../offline/queue';
 
 export const MATCH_SELECT =
@@ -58,6 +58,8 @@ export function useMatch(matchId: string) {
   // Dades llegides de la còpia local perquè no hi ha connexió
   const [fromCache, setFromCache] = useState(false);
   const busy = useRef(false);
+  // Augmenta amb cada escriptura local: una recàrrega començada abans queda obsoleta
+  const writes = useRef(0);
 
   // Totes les lectures tenen còpia local per poder treballar sense connexió
   const loadMatch = useCallback(async () => {
@@ -75,7 +77,8 @@ export function useMatch(matchId: string) {
     else setPlayers((r.data ?? []) as MatchPlayer[]);
   }, [matchId]);
 
-  const loadEvents = useCallback(async () => {
+  const loadEvents = useCallback(async (): Promise<void> => {
+    const rev = writes.current;
     const r = await cached(`events:${matchId}`, () =>
       supabase.from('match_events').select('seq, set_number, type, data, video_time, created_at').eq('match_id', matchId).order('seq'),
     );
@@ -85,7 +88,10 @@ export function useMatch(matchId: string) {
     }
     // Es completen amb els canvis locals que encara no s'han enviat
     const server = ((r.data ?? []) as MatchEventRow[]).map((row) => rowToEvent(row));
-    setEvents(mergePending(server, await getOps(), matchId, (row) => rowToEvent(row as unknown as MatchEventRow)));
+    const merged = mergePending(server, await getOps(), matchId, (row) => rowToEvent(row as unknown as MatchEventRow));
+    // Mentrestant s'ha desat alguna cosa al dispositiu: es torna a llegir
+    if (rev !== writes.current) return loadEvents();
+    setEvents(merged);
   }, [matchId]);
 
   // Canvis pendents d'aquest partit (per a l'indicador)
@@ -181,7 +187,7 @@ export function useMatch(matchId: string) {
       const newEvent = { ...ev, seq, set, videoTime, at } as MatchEvent;
       next.lastSeq = seq;
       stateRef.current = next;
-      setEvents((list) => [...list, newEvent]);
+      setEvents((list) => addEvents(list, [newEvent]));
       // Es desa a la cua local i s'envia quan hi ha connexió (immediatament si n'hi ha)
       const row: EventRowPayload = {
         match_id: match.id,
@@ -194,6 +200,7 @@ export function useMatch(matchId: string) {
         created_by: user?.id ?? null,
         created_at: at,
       };
+      writes.current += 1;
       busy.current = true;
       await enqueue({ kind: 'insert_event', matchId: match.id, seq, row });
       busy.current = false;
@@ -231,6 +238,7 @@ export function useMatch(matchId: string) {
           created_at: event.at!,
         } satisfies EventRowPayload,
       }));
+      writes.current += 1;
       busy.current = true;
       try {
         await enqueueMany(ops);
@@ -240,7 +248,7 @@ export function useMatch(matchId: string) {
         busy.current = false;
       }
       stateRef.current = batch.state;
-      setEvents((list) => [...list, ...batch.events]);
+      setEvents((list) => addEvents(list, batch.events));
       void syncSummary(batch.state);
       return { ok: true, state: batch.state };
     },

@@ -1,6 +1,6 @@
 // Cua persistent de canvis pendents i sincronització amb el servidor
 import { supabase } from '../lib/supabase';
-import { kvGet, kvSet, isNetworkError } from './store';
+import { kvGet, kvSet, kvSetStrict, isNetworkError } from './store';
 import { enqueueOp, type NewOp, type Op } from './queue';
 
 const KEY = 'outbox';
@@ -60,16 +60,25 @@ export async function enqueue(op: NewOp): Promise<void> {
 }
 
 // Diverses operacions com una unitat (p. ex. una jugada sencera): es desen
-// totes d'una sola vegada o, si no es pot, cap
-export async function enqueueMany(list: NewOp[]): Promise<void> {
-  if (frozen) throw new Error('signing_out');
-  if (!list.length) return;
-  await load();
-  const next = list.reduce((acc, op) => enqueueOp(acc, { ...op, id: newId() } as Op), ops);
-  if (frozen) throw new Error('signing_out');
-  ops = next;
-  await save();
-  void flush();
+// totes d'una sola vegada o cap. Si no es poden desar al dispositiu, la cua
+// no canvia i la promesa es rebutja (es pot tornar a provar sense duplicats).
+let batchLock: Promise<void> = Promise.resolve();
+export function enqueueMany(list: NewOp[]): Promise<void> {
+  const run = batchLock.then(async () => {
+    if (frozen) throw new Error('signing_out');
+    if (!list.length) return;
+    await load();
+    const added = list.map((op) => ({ ...op, id: newId() }) as Op);
+    await kvSetStrict(KEY, added.reduce(enqueueOp, ops));
+    if (frozen) throw new Error('signing_out');
+    // Mentrestant la sincronització pot haver tret operacions ja enviades:
+    // s'afegeixen a la cua actual, no a la còpia d'abans
+    ops = added.reduce(enqueueOp, ops);
+    await save();
+    void flush();
+  });
+  batchLock = run.catch(() => undefined);
+  return run;
 }
 
 async function send(op: Op): Promise<{ message: string; code?: string } | null> {

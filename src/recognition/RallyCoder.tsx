@@ -43,6 +43,7 @@ const CLIP_AFTER = 0.4;
 const EVAL_ALIASES: Record<string, Evaluation> = { q: '#', w: '+', e: '!', r: '-', t: '/', y: '=' };
 const ALIAS_OF: Record<Evaluation, string> = { '#': 'Q', '+': 'W', '!': 'E', '-': 'R', '/': 'T', '=': 'Y' };
 const RATES = [0.5, 0.75, 1];
+const PAIR_GAP = 1.5; // segons màxims entre els dos últims tocs per veure'ls seguits
 const AUTOPLAY_KEY = 'svidia.coder.autoplay';
 const RATE_KEY = 'svidia.coder.rate';
 
@@ -98,6 +99,14 @@ export function RallyCoder(props: Props) {
   const [rate, setRate] = useState(() => readSetting(RATE_KEY, (v) => (RATES.includes(Number(v)) ? Number(v) : 0.75), 0.75));
   const digits = useRef('');
   const digitsAt = useRef(0);
+  // Mentre es desa no es pot canviar res (es desaria una altra versió de la jugada)
+  const savingRef = useRef(false);
+  // Reproducció programada en entrar a la jugada (es cancel·la en moure's)
+  const clipTimer = useRef<number | null>(null);
+  const cancelClipTimer = () => {
+    if (clipTimer.current != null) window.clearTimeout(clipTimer.current);
+    clipTimer.current = null;
+  };
 
   // L'esborrany es conserva en navegar entre jugades durant la sessió
   const remember = (patch: Partial<Draft>) => {
@@ -105,6 +114,7 @@ export function RallyCoder(props: Props) {
     drafts.current.set(draftKey, { ...old, ...patch });
   };
   const setTouches = (f: (list: TouchInput[]) => TouchInput[]) => {
+    if (savingRef.current) return;
     setSaveError(null);
     setTouchesState((list) => {
       const next = f(list);
@@ -117,6 +127,7 @@ export function RallyCoder(props: Props) {
     remember({ focus: i });
   };
   const setWinnerPick = (w: Side | null) => {
+    if (savingRef.current) return;
     setWinnerState(w);
     remember({ winner: w });
   };
@@ -124,6 +135,8 @@ export function RallyCoder(props: Props) {
   const state = m.state;
   const ready = rallyReadiness(state, rally);
   const editable = canEdit && m.canCode && ready === 'ready';
+  // Disponibilitat dels controls: a més, no mentre es desa
+  const interactive = editable && !saving;
   useEffect(() => onReady(editable), [editable, onReady]);
 
   const ctx = useMemo(
@@ -148,10 +161,14 @@ export function RallyCoder(props: Props) {
     setWinnerState(d.winner);
     setSaveError(null);
     digits.current = '';
+    cancelClipTimer();
     const first = d.touches[d.focus];
     if (!autoplay || !editable || !first) return;
-    const id = window.setTimeout(() => playClip(first.t - CLIP_BEFORE, first.t + CLIP_AFTER, rate), 300);
-    return () => window.clearTimeout(id);
+    clipTimer.current = window.setTimeout(() => {
+      clipTimer.current = null;
+      playClip(first.t - CLIP_BEFORE, first.t + CLIP_AFTER, rate);
+    }, 300);
+    return cancelClipTimer;
   }, [draftKey, editable]);
 
   const names = useMemo(() => {
@@ -162,12 +179,17 @@ export function RallyCoder(props: Props) {
   const teamShort = (s: Side) => (s === 'H' ? match.home.short_name || match.home.name : match.away.short_name || match.away.name);
 
   // --- Navegació i vídeo ----------------------------------------------------
-  const clipOf = (tt: number) => playClip(tt - CLIP_BEFORE, tt + CLIP_AFTER, rate);
-  const goTo = (i: number, list: { t: number }[] = plan) => {
+  const clipOf = (tt: number, until = tt) => {
+    cancelClipTimer();
+    playClip(tt - CLIP_BEFORE, until + CLIP_AFTER, rate);
+  };
+  // until: final del tros (p. ex. per veure seguits l'atac i el bloqueig)
+  const goTo = (i: number, list: { t: number }[] = plan, until?: number) => {
     if (i < 0 || i >= list.length) return;
+    cancelClipTimer();
     digits.current = '';
     setFocus(i);
-    if (autoplay) clipOf(list[i].t);
+    if (autoplay) clipOf(list[i].t, until);
   };
   const firstTodo = (list: PlannedTouch[], from: number) => {
     for (let k = 1; k <= list.length; k++) {
@@ -180,16 +202,25 @@ export function RallyCoder(props: Props) {
   // --- Edició --------------------------------------------------------------
   const update = (i: number, patch: Partial<TouchInput>) => setTouches((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const setEvaluation = (i: number, ev: Evaluation) => {
+    if (savingRef.current) return;
     digits.current = '';
-    const nextTouches = touches.map((x, j) => (j === i ? { ...x, evaluation: ev } : x));
+    // Qualificar confirma el jugador proposat (ja no es recalcula)
+    const player = touches[i]?.player ?? plan[i]?.player ?? null;
+    const nextTouches = touches.map((x, j) => (j === i ? { ...x, evaluation: ev, player } : x));
     setTouches(() => nextTouches);
     // El toc següent sense acabar es busca amb les propostes ja recalculades
     const nextPlan = state && ctx ? planRally(state, ctx, nextTouches, winner) : plan;
     // Si ja no en falta cap, es passa als tocs posteriors amb qualificació
     // proposada, perquè l'analista els vegi abans de desar
     let j = firstTodo(nextPlan, i);
-    if (j < 0) j = nextPlan.findIndex((p, k) => k > i && p.proposed.evaluation);
-    if (j >= 0 && j !== i) goTo(j, nextPlan);
+    let until: number | undefined;
+    if (j < 0) {
+      j = nextPlan.findIndex((p, k) => k > i && p.proposed.evaluation);
+      // Parella final proposada (atac i bloqueig o defensa): es veuen seguits
+      const pair = nextPlan[j + 1];
+      if (j >= 0 && pair?.proposed.evaluation && pair.t - nextPlan[j].t < PAIR_GAP) until = pair.t;
+    }
+    if (j >= 0 && j !== i) goTo(j, nextPlan, until);
   };
   const setPlayer = (i: number, player: number | null) => {
     digits.current = '';
@@ -209,6 +240,7 @@ export function RallyCoder(props: Props) {
     update(i, { side: touches[i]?.detectedSide ?? null, skill: null, player: null, evaluation: null });
   };
   const removeTouch = (i: number) => {
+    cancelClipTimer();
     digits.current = '';
     setTouches((list) => list.filter((_, j) => j !== i));
     setFocus(Math.max(0, Math.min(i, touches.length - 2)));
@@ -230,21 +262,24 @@ export function RallyCoder(props: Props) {
       if (at >= 0) goTo(at);
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     onSaving(true);
+    let saved = false;
     try {
       const res = await m.appendMany(built.rally.events);
-      if (!res.ok) {
-        setSaveError(engineErrorText(t, res.error));
-        return;
-      }
-      drafts.current.delete(draftKey);
-      onSaved();
+      if (res.ok) saved = true;
+      else setSaveError(engineErrorText(t, res.error));
     } catch (e) {
       setSaveError((e as Error).message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
       onSaving(false);
+    }
+    if (saved) {
+      drafts.current.delete(draftKey);
+      onSaved();
     }
   }
 
@@ -335,6 +370,7 @@ export function RallyCoder(props: Props) {
             <li key={`${p.t}-${i}`}>
               <button
                 className={`rc-step ${i === focusIndex ? 'on' : ''} ${stepState(p)}`}
+                disabled={saving}
                 onClick={() => goTo(i)}
                 title={`${t('recognition.coder.touch', { n: i + 1 })} · +${(p.t - rally.start).toFixed(1)} s`}
               >
@@ -356,7 +392,7 @@ export function RallyCoder(props: Props) {
             <span className="mono small muted">+{(cur.t - rally.start).toFixed(1)} s</span>
             <button
               className={`chip-btn ${cur.proposed.side ? 'proposed' : ''}`}
-              disabled={!editable}
+              disabled={!interactive}
               onClick={() => switchSide(focusIndex)}
               title={`${t('recognition.coder.switchSide')} (C)`}
             >
@@ -365,7 +401,7 @@ export function RallyCoder(props: Props) {
             <select
               className={cur.proposed.skill ? 'proposed' : ''}
               value={cur.skill}
-              disabled={!editable}
+              disabled={!interactive}
               aria-label={t('recognition.coder.skill')}
               onChange={(e) => {
                 setSkill(focusIndex, e.target.value as Skill);
@@ -389,7 +425,7 @@ export function RallyCoder(props: Props) {
               <button
                 key={c.player}
                 className={optionClass('chip-btn rc-player', c.player === cur.player, cur.proposed.player)}
-                disabled={!editable}
+                disabled={!interactive}
                 onClick={() => setPlayer(focusIndex, c.player)}
                 title={names.get(`${cur.side}${c.player}`) ?? ''}
               >
@@ -405,7 +441,7 @@ export function RallyCoder(props: Props) {
               <button
                 key={ev}
                 className={optionClass('chip-btn rc-eval', cur.evaluation === ev, cur.proposed.evaluation)}
-                disabled={!editable}
+                disabled={!interactive}
                 onClick={() => setEvaluation(focusIndex, ev)}
                 title={t(`evals.${cur.skill}.${EVAL_KEY[ev]}`)}
               >
@@ -418,11 +454,11 @@ export function RallyCoder(props: Props) {
 
           {editable && (
             <div className="row wrap rc-editor-foot">
-              <button className="btn btn-sm" onClick={() => resetTouch(focusIndex)} title="Esc">
+              <button className="btn btn-sm" disabled={saving} onClick={() => resetTouch(focusIndex)} title="Esc">
                 {t('recognition.coder.resetTouch')}
               </button>
               <span className="rc-spacer" />
-              <button className="btn btn-sm btn-danger" onClick={() => removeTouch(focusIndex)} title="Supr">
+              <button className="btn btn-sm btn-danger" disabled={saving} onClick={() => removeTouch(focusIndex)} title="Supr">
                 ✕ {t('recognition.coder.removeTouch')}
               </button>
             </div>
@@ -432,14 +468,14 @@ export function RallyCoder(props: Props) {
 
       {editable && (
         <div className="row wrap rc-foot">
-          <button className="btn btn-sm" onClick={addTouch} disabled={now == null} title="N / Insert">
+          <button className="btn btn-sm" onClick={addTouch} disabled={now == null || saving} title="N / Insert">
             + {t('recognition.coder.addTouch')}
           </button>
           {!rally.acta?.winner && (
             <span className="row rc-winner">
               <span className="small">{t('recognition.coder.winner')}</span>
               {(['H', 'A'] as Side[]).map((s) => (
-                <button key={s} className={`chip-btn ${winnerPick === s ? 'on' : ''}`} onClick={() => setWinnerPick(s)}>
+                <button key={s} className={`chip-btn ${winnerPick === s ? 'on' : ''}`} disabled={saving} onClick={() => setWinnerPick(s)}>
                   {teamShort(s)}
                 </button>
               ))}
@@ -450,6 +486,7 @@ export function RallyCoder(props: Props) {
               type="checkbox"
               checked={autoplay}
               onChange={(e) => {
+                cancelClipTimer();
                 setAutoplay(e.target.checked);
                 writeSetting(AUTOPLAY_KEY, e.target.checked ? '1' : '0');
                 e.target.blur();
@@ -461,6 +498,7 @@ export function RallyCoder(props: Props) {
             value={rate}
             aria-label={t('recognition.coder.speed')}
             onChange={(e) => {
+              cancelClipTimer();
               setRate(Number(e.target.value));
               writeSetting(RATE_KEY, e.target.value);
               e.target.blur();

@@ -70,6 +70,15 @@ describe('codificació assistida d\'una jugada', () => {
     expect(plan[1]).toMatchObject({ player: null, confidence: 'unknown' });
   });
 
+  it('un primer toc sense jugador no exclou el jugador amb el dorsal 0', () => {
+    const A0 = { ...A, positions: [10, 1, 14, 0, 5, 6] }; // col·locador amb el 0
+    const s = applyEvent(initialState(), { type: 'lineup', home: H, away: A0, serving: 'H' });
+    // Defensa (no recepció) triada a mà: no hi ha proposta de jugador
+    const plan = planRally(s, ctx, [{ t: 1, side: 'H' }, { t: 2, side: 'A', skill: 'D' }, { t: 3, side: 'A' }]);
+    expect(plan[1].player).toBeNull();
+    expect(plan[2]).toMatchObject({ skill: 'E', player: 0 });
+  });
+
   it('sense jugadors triats, la seqüència de fonaments continua', () => {
     const none: SuggestContext = { H: { system: null, reception: null }, A: { system: null, reception: null } };
     const sides = ['H', 'A', 'A', 'A'] as const;

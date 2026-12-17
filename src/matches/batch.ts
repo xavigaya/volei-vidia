@@ -30,3 +30,12 @@ export function prepareBatch(state: MatchState, items: BatchItem[], at: () => st
   }
   return { ok: true, state: next, events };
 }
+
+// Afegeix esdeveniments a la llista sense repetir cap número (seq): una
+// recàrrega que acaba mentre es desa ja pot haver incorporat els de la cua
+export function addEvents(list: MatchEvent[], events: MatchEvent[]): MatchEvent[] {
+  const have = new Set(list.map((e) => e.seq));
+  const fresh = events.filter((e) => !have.has(e.seq));
+  if (!fresh.length) return list;
+  return [...list, ...fresh].sort((a, b) => a.seq - b.seq);
+}

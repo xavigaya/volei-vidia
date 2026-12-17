@@ -1047,6 +1047,7 @@
       "openLocal": "Open local video",
       "export": "Export review (JSON)",
       "replace": "There is already a review. Importing new detections will discard it. Continue?",
+      "replaceCoded": "Points have already been coded from these rallies. The score is kept, but how the new rallies match the points may change. Replace the detections?",
       "importErrors": {
         "json": "The file is not valid JSON.",
         "format": "The file is not a vidia-vision detections file.",

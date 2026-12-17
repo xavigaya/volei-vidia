@@ -1047,6 +1047,7 @@
       "openLocal": "Abre el vídeo local",
       "export": "Exporta la revisión (JSON)",
       "replace": "Ya hay una revisión hecha. Si importas unas detecciones nuevas, se perderá. ¿Quieres continuar?",
+      "replaceCoded": "Ya hay puntos codificados a partir de estas jugadas. El marcador se conserva, pero la correspondencia de las jugadas nuevas con los puntos puede cambiar. ¿Quieres sustituir las detecciones?",
       "importErrors": {
         "json": "El archivo no es un JSON válido.",
         "format": "El archivo no es de detecciones de vidia-vision.",

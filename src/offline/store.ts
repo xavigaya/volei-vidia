@@ -93,25 +93,29 @@ export async function kvGet<T>(key: string): Promise<T | undefined> {
 }
 
 export async function kvSet<T>(key: string, value: T): Promise<void> {
-  if (blocked) return;
+  // Les còpies sense connexió es poden perdre sense conseqüències
+  await kvSetStrict(key, value).catch(() => undefined);
+}
+
+// Com kvSet, però la promesa es rebutja si no s'ha pogut desar (sense espai,
+// transacció avortada, emmagatzematge bloquejat): per a dades que no es poden perdre
+export async function kvSetStrict<T>(key: string, value: T): Promise<void> {
+  if (blocked) throw new Error('storage_blocked');
   const db = await openDb();
   if (!db) {
-    try {
-      localStorage.setItem(LS_PREFIX + key, JSON.stringify(value));
-    } catch {
-      /* sense espai o sense emmagatzematge */
-    }
+    localStorage.setItem(LS_PREFIX + key, JSON.stringify(value));
     return;
   }
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
+    const fail = (e: unknown) => reject(e instanceof Error ? e : new Error('storage_failed'));
     try {
       const tx = db.transaction(STORE, 'readwrite');
       tx.objectStore(STORE).put(value, key);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-    } catch {
-      resolve();
+      tx.onerror = () => fail(tx.error);
+      tx.onabort = () => fail(tx.error);
+    } catch (e) {
+      fail(e);
     }
   });
 }

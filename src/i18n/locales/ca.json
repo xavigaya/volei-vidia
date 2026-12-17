@@ -1047,6 +1047,7 @@
       "openLocal": "Obre el vídeo local",
       "export": "Exporta la revisió (JSON)",
       "replace": "Ja hi ha una revisió feta. Si importes unes deteccions noves, es perdrà. Vols continuar?",
+      "replaceCoded": "Ja hi ha punts codificats a partir d'aquestes jugades. El marcador es conserva, però la correspondència de les jugades noves amb els punts pot canviar. Vols substituir les deteccions?",
       "importErrors": {
         "json": "El fitxer no és un JSON vàlid.",
         "format": "El fitxer no és de deteccions de vidia-vision.",
