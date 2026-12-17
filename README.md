@@ -148,7 +148,7 @@ Per fer-ho servir en un pavelló sense cobertura: obre el partit abans de sortir
 
 ### 2. Arrencar l'aplicació
 
-Cal tenir [Node.js](https://nodejs.org) 20 o superior.
+Cal tenir [Node.js](https://nodejs.org) 24 o superior (ho demanen Capacitor 9 i Vitest 5).
 
 ```bash
 git clone https://github.com/xavigaya/volei-vidia.git
