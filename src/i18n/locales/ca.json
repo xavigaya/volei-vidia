@@ -1099,6 +1099,33 @@
       "keys": "Teclat: Retorn confirma · Supr descarta · ←/→ jugada anterior/següent · P reprodueix · Espai pausa · I/F inici/final aquí · A afegeix · ,/. ±2 s",
       "allSets": "Tots els sets",
       "onlyPending": "Només pendents"
+    },
+    "coder": {
+      "title": "Tocs de la jugada",
+      "help": "Per a cada toc, confirma o canvia el jugador proposat i posa-hi la qualificació. En desar, les accions s'afegeixen al partit.",
+      "touch": "Toc {{n}}",
+      "seek": "Vés a aquest toc al vídeo",
+      "switchSide": "Canvia d'equip",
+      "skill": "Fonament",
+      "player": "Jugador",
+      "quality": "Qualificació",
+      "removeTouch": "No és un toc: elimina'l",
+      "addTouch": "Afegeix un toc aquí",
+      "winner": "Guanya el punt:",
+      "save": "Desa la jugada",
+      "noContacts": "L'eina no ha trobat cap contacte en aquesta jugada.",
+      "keys": "Teclat: ↑/↓ toc anterior/següent · dorsal amb les xifres · # + ! - / = qualificació (passa al toc següent) · Retorn desa · Supr elimina el toc · T afegeix un toc aquí",
+      "state": {
+        "coded": "Aquesta jugada ja està codificada al partit.",
+        "earlier": "Per codificar-ne els tocs, primer cal codificar les jugades anteriors d'aquest set (en ordre).",
+        "lineup": "Per codificar-ne els tocs, primer entra l'alineació del set al Marcador."
+      },
+      "errors": {
+        "empty": "La jugada no té cap toc.",
+        "incomplete": "Falta el jugador o la qualificació del toc {{n}}.",
+        "noWinner": "Indica quin equip guanya el punt.",
+        "mismatch": "Amb aquests tocs guanya el punt {{coded}}, però a l'acta el guanya {{expected}}. Revisa la qualificació de l'últim toc."
+      }
     }
   }
 }

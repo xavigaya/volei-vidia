@@ -1099,6 +1099,33 @@
       "keys": "Teclado: Intro confirma · Supr descarta · ←/→ jugada anterior/siguiente · P reproduce · Espacio pausa · I/F inicio/final aquí · A añade · ,/. ±2 s",
       "allSets": "Todos los sets",
       "onlyPending": "Solo pendientes"
+    },
+    "coder": {
+      "title": "Toques de la jugada",
+      "help": "Para cada toque, confirma o cambia el jugador propuesto y ponle la calificación. Al guardar, las acciones se añaden al partido.",
+      "touch": "Toque {{n}}",
+      "seek": "Ir a este toque en el vídeo",
+      "switchSide": "Cambiar de equipo",
+      "skill": "Fundamento",
+      "player": "Jugador",
+      "quality": "Calificación",
+      "removeTouch": "No es un toque: eliminarlo",
+      "addTouch": "Añadir un toque aquí",
+      "winner": "Gana el punto:",
+      "save": "Guardar la jugada",
+      "noContacts": "La herramienta no ha encontrado ningún contacto en esta jugada.",
+      "keys": "Teclado: ↑/↓ toque anterior/siguiente · dorsal con las cifras · # + ! - / = calificación (pasa al toque siguiente) · Intro guarda · Supr elimina el toque · T añade un toque aquí",
+      "state": {
+        "coded": "Esta jugada ya está codificada en el partido.",
+        "earlier": "Para codificar sus toques, primero hay que codificar las jugadas anteriores de este set (en orden).",
+        "lineup": "Para codificar sus toques, primero introduce la alineación del set en el Marcador."
+      },
+      "errors": {
+        "empty": "La jugada no tiene ningún toque.",
+        "incomplete": "Falta el jugador o la calificación del toque {{n}}.",
+        "noWinner": "Indica qué equipo gana el punto.",
+        "mismatch": "Con estos toques gana el punto {{coded}}, pero en el acta lo gana {{expected}}. Revisa la calificación del último toque."
+      }
     }
   }
 }

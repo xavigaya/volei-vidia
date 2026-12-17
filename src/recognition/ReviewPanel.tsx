@@ -21,6 +21,7 @@ import {
   type WorkRally,
 } from './review';
 import type { UseRecognition } from './useRecognition';
+import { RallyCoder } from './RallyCoder';
 
 interface Props {
   m: UseMatch;
@@ -232,11 +233,16 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
     setMsg({ ok: true, text: t('recognition.review.addedHelp') });
   };
 
-  // Teclat (quan no s'escriu en un camp)
+  // Teclat (quan no s'escriu en un camp). El codificador de tocs té prioritat.
+  const coderKeys = useRef<((e: KeyboardEvent) => boolean) | null>(null);
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keyRef.current = (e: KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (coderKeys.current?.(e)) {
+      e.preventDefault();
+      return;
+    }
     const k = e.key;
     const handled = (() => {
       if (k === 'Enter' && canEdit) decide('ok');
@@ -432,6 +438,20 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                         </button>
                       ))}
                     </div>
+                  )}
+                  {cur.status !== 'rejected' && (
+                    <RallyCoder
+                      m={m}
+                      r={r}
+                      rally={cur}
+                      player={player}
+                      now={now}
+                      keys={coderKeys}
+                      onSaved={() => {
+                        setStatus(cur, 'ok');
+                        if (!onlyPending) next();
+                      }}
+                    />
                   )}
                   <p className="small muted">{t('recognition.review.keys')}</p>
                 </div>

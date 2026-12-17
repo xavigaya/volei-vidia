@@ -1,6 +1,6 @@
 # Reconeixement de jugades a partir del vídeo — Document de disseny
 
-> Branca: `reconeixement-jugades` · Estat: **etapes 0.1, 0.2, 1.1 i 1.2 fetes; 1.4 en curs** (revisió de jugades feta; falta la codificació assistida de les accions) · Data: novembre 2026
+> Branca: `reconeixement-jugades` · Estat: **etapes 0.1, 0.2, 1.1 i 1.2 fetes; 1.4 en curs** (revisió de jugades i codificació assistida dels tocs fetes; falta l'assignació de jugadors per posició al vídeo, §6.4) · Data: novembre 2026
 
 ## 1. Objectiu
 
@@ -356,6 +356,15 @@ Apartat *Revisió de jugades* de la pestanya *Anàlisi assistida* (migració `00
 - Els contactes de la jugada es mostren amb una proposta de fonament segons l'ordre dels tocs (S, R, E, A, B, D); un toc salta el vídeo a aquell contacte.
 - Resum: detectades, confirmades, descartades, afegides, pendents, **encert** (confirmades / revisades) i **trobades** (confirmades / reals).
 - La revisió es desa sola i s'exporta en JSON (`volei-vidia/rally-review`): és la referència per mesurar i ajustar l'eina.
+
+**Codificació dels tocs (etapa 1.4, segona part, `src/recognition/assist.ts` i `RallyCoder.tsx`):**
+
+- A sota de la jugada actual hi ha la llista de tocs (un per contacte detectat). Per a cada toc es proposen l'equip, el fonament i el jugador amb la lògica de joc de la fase 0 (`suggestNext`), a partir de l'estat del partit a l'inici de la jugada i dels tocs anteriors. Un contacte de l'altre equip menys de 0,35 s després d'un atac es proposa com a bloqueig.
+- L'analista només confirma o canvia el jugador (els candidats ordenats, o el dorsal amb les xifres) i posa la qualificació. La de l'últim toc es proposa amb el guanyador del punt de l'acta (`#` si guanya qui toca amb S/A/B, `=` si el perd). Les propostes es veuen amb la vora discontínua.
+- Es poden eliminar contactes falsos i afegir-ne al moment actual del vídeo. Cada canvi recalcula les propostes dels tocs següents.
+- En desar, els tocs es validen amb el motor del partit (servidor, jugadors al camp, jugada ja tancada) i es comparen amb el guanyador de l'acta; si cap toc decideix el punt, s'afegeix el punt del guanyador. Les accions es desen a `match_events` com les manuals, amb l'instant de vídeo de cada contacte, i la jugada queda confirmada.
+- Les jugades es codifiquen en ordre: només es pot codificar la jugada que correspon al punt següent del partit (cal l'alineació del set al Marcador).
+- Teclat: ↑/↓ toc, xifres = dorsal, `# + ! - / =` qualificació (passa al toc següent sense qualificar), Retorn desa, Supr elimina el toc, T afegeix un toc.
 
 ### 8.4 Cua de revisió
 

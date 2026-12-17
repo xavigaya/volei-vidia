@@ -1099,6 +1099,33 @@
       "keys": "Keyboard: Enter confirms · Del discards · ←/→ previous/next rally · P plays · Space pauses · I/F start/end here · A adds · ,/. ±2 s",
       "allSets": "All sets",
       "onlyPending": "Pending only"
+    },
+    "coder": {
+      "title": "Touches in this rally",
+      "help": "For each touch, confirm or change the suggested player and add the rating. When you save, the actions are added to the match.",
+      "touch": "Touch {{n}}",
+      "seek": "Go to this touch in the video",
+      "switchSide": "Switch team",
+      "skill": "Skill",
+      "player": "Player",
+      "quality": "Rating",
+      "removeTouch": "Not a touch: remove it",
+      "addTouch": "Add a touch here",
+      "winner": "Point won by:",
+      "save": "Save rally",
+      "noContacts": "The tool found no contacts in this rally.",
+      "keys": "Keys: ↑/↓ previous/next touch · shirt number with the digits · # + ! - / = rating (moves to the next touch) · Enter saves · Del removes the touch · T adds a touch here",
+      "state": {
+        "coded": "This rally is already coded in the match.",
+        "earlier": "To code its touches, first code the earlier rallies of this set (in order).",
+        "lineup": "To code its touches, first enter the set lineup in the Scoreboard."
+      },
+      "errors": {
+        "empty": "The rally has no touches.",
+        "incomplete": "Touch {{n}} is missing the player or the rating.",
+        "noWinner": "Choose which team wins the point.",
+        "mismatch": "With these touches {{coded}} wins the point, but the scoresheet says {{expected}}. Check the rating of the last touch."
+      }
     }
   }
 }
