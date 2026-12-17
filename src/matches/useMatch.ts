@@ -204,6 +204,57 @@ export function useMatch(matchId: string) {
     [match, user, syncSummary],
   );
 
+  // Desa diversos esdeveniments com una unitat (p. ex. una jugada sencera):
+  // primer es validen tots amb el motor i, si algun falla, no se'n desa cap
+  const appendMany = useCallback(
+    async (
+      items: { data: MatchEventData; videoTime: number | null }[],
+    ): Promise<{ ok: true; state: MatchState } | { ok: false; index: number; error: EngineError | Error }> => {
+      const state = stateRef.current;
+      if (!state || !match) return { ok: false, index: 0, error: new Error('not_loaded') };
+      if (outboxFrozen()) return { ok: false, index: 0, error: new Error('signing_out') };
+      let next = state;
+      const fresh: { ev: MatchEventData; event: MatchEvent }[] = [];
+      for (let i = 0; i < items.length; i++) {
+        const ev = items[i].data;
+        const set = ev.type === 'lineup' ? next.currentSet + 1 : next.currentSet;
+        try {
+          next = applyEvent(next, ev);
+        } catch (e) {
+          return { ok: false, index: i, error: e as Error };
+        }
+        const seq = state.lastSeq + 1 + i;
+        next.lastSeq = seq;
+        const at = new Date().toISOString();
+        fresh.push({ ev, event: { ...ev, seq, set, videoTime: items[i].videoTime, at } as MatchEvent });
+      }
+      stateRef.current = next;
+      setEvents((list) => [...list, ...fresh.map((f) => f.event)]);
+      busy.current = true;
+      try {
+        for (const { ev, event } of fresh) {
+          const row: EventRowPayload = {
+            match_id: match.id,
+            club_id: match.club_id,
+            seq: event.seq,
+            set_number: event.set,
+            type: ev.type,
+            data: eventToData(ev),
+            video_time: event.videoTime ?? null,
+            created_by: user?.id ?? null,
+            created_at: event.at!,
+          };
+          await enqueue({ kind: 'insert_event', matchId: match.id, seq: event.seq, row });
+        }
+      } finally {
+        busy.current = false;
+      }
+      void syncSummary(next);
+      return { ok: true, state: next };
+    },
+    [match, user, syncSummary],
+  );
+
   const undo = useCallback(async () => {
     if (!match || events.length === 0 || outboxFrozen()) return;
     const last = events[events.length - 1];
@@ -309,6 +360,7 @@ export function useMatch(matchId: string) {
     canCode,
     isCoder,
     append,
+    appendMany,
     undo,
     claim,
     setEventTime,

@@ -22,6 +22,7 @@ import {
 } from './review';
 import type { UseRecognition } from './useRecognition';
 import { RallyCoder } from './RallyCoder';
+import { codedPoints, type TouchInput } from './assist';
 
 interface Props {
   m: UseMatch;
@@ -159,10 +160,25 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
 
   const playRally = useCallback((w: WorkRally | null) => {
     if (!w || !player.current) return;
+    player.current.setRate(1);
     player.current.seek(w.start - PRE);
     stopAt.current = w.end + POST;
     player.current.play();
   }, []);
+  // Tros curt del vídeo (un contacte), a la velocitat triada
+  const playClip = useCallback((from: number, to: number, rate: number) => {
+    if (!player.current) return;
+    player.current.setRate(rate);
+    player.current.seek(Math.max(0, from));
+    stopAt.current = to;
+    player.current.play();
+  }, []);
+
+  // Codificació dels tocs: esborranys de la sessió i si el codificador és actiu
+  const drafts = useRef(new Map<string, TouchInput[]>());
+  const [coderReady, setCoderReady] = useState(false);
+  // Jugades que ja tenen accions al partit: no es poden descartar ni moure
+  const isCoded = (w: WorkRally) => w.set != null && w.index != null && w.index < codedPoints(m.state, w.set);
 
   // En canviar de jugada, el vídeo hi salta
   const lastKey = useRef<string | null>(null);
@@ -194,12 +210,20 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
   const prev = () => setCurrent((i) => Math.max(i - 1, 0));
   const decide = (status: 'ok' | 'rejected') => {
     if (!cur) return;
+    if (status === 'rejected' && isCoded(cur)) {
+      setMsg({ ok: false, text: t('recognition.review.codedLocked') });
+      return;
+    }
     setStatus(cur, status);
     // Amb el filtre de pendents, la jugada desapareix de la llista: no cal avançar
     if (!onlyPending) next();
   };
   const setBound = (which: 'start' | 'end') => {
     if (!cur || now == null) return;
+    if (which === 'start' && isCoded(cur)) {
+      setMsg({ ok: false, text: t('recognition.review.codedLocked') });
+      return;
+    }
     const v = Math.round(now * 10) / 10;
     if (cur.detected) {
       const id = cur.detected.id;
@@ -229,6 +253,12 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
     const start = Math.round(now * 10) / 10;
     const id = Math.random().toString(36).slice(2, 9);
     const set = setFilter === 'all' ? setAt(list, start) : setFilter;
+    // Una jugada afegida abans de les ja codificades les desquadraria
+    const before = list.filter((w) => w.set === set && w.status !== 'rejected' && w.start < start).length;
+    if (set != null && before < codedPoints(m.state, set)) {
+      setMsg({ ok: false, text: t('recognition.review.codedLocked') });
+      return;
+    }
     changeReview((rv) => ({ ...rv, added: [...rv.added, { id, set, start, end: start + 6 }] }));
     setMsg({ ok: true, text: t('recognition.review.addedHelp') });
   };
@@ -238,14 +268,17 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keyRef.current = (e: KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey) return;
+    // AltGr (Ctrl+Alt a Windows) serveix per escriure símbols com «#»
+    const altGr = e.getModifierState?.('AltGraph');
+    if ((e.ctrlKey || e.altKey) && !altGr) return;
     if (coderKeys.current?.(e)) {
       e.preventDefault();
       return;
     }
     const k = e.key;
     const handled = (() => {
-      if (k === 'Enter' && canEdit) decide('ok');
+      if (k === 'Enter' && canEdit && !coderReady) decide('ok');
       else if ((k === 'Delete' || k === 'Backspace' || k === 'x' || k === 'X') && canEdit) decide('rejected');
       else if (k === 'ArrowRight' || k === 'j' || k === 'J') next();
       else if (k === 'ArrowLeft' || k === 'k' || k === 'K') prev();
@@ -388,10 +421,17 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                     </button>
                     {canEdit && (
                       <>
-                        <button className="btn btn-sm btn-primary" onClick={() => decide('ok')} title="Retorn">
-                          ✓ {t('recognition.review.confirm')}
-                        </button>
-                        <button className="btn btn-sm btn-danger" onClick={() => decide('rejected')} title="Supr">
+                        {!coderReady && (
+                          <button className="btn btn-sm btn-primary" onClick={() => decide('ok')} title="Retorn">
+                            ✓ {t('recognition.review.confirm')}
+                          </button>
+                        )}
+                        <button
+                          className="btn btn-sm btn-danger"
+                          disabled={isCoded(cur)}
+                          onClick={() => decide('rejected')}
+                          title={coderReady ? 'Maj+Supr' : 'Supr'}
+                        >
                           ✗ {cur.detected ? t('recognition.review.reject') : t('recognition.review.remove')}
                         </button>
                         {cur.status !== 'pending' && cur.detected && (
@@ -419,7 +459,7 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                       ▶▶
                     </button>
                   </div>
-                  {cur.detected && cur.detected.contacts.length > 0 && (
+                  {!coderReady && cur.detected && cur.detected.contacts.length > 0 && (
                     <div className="rv-contacts">
                       {cur.detected.contacts.map((c, i) => (
                         <button
@@ -444,16 +484,20 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                       m={m}
                       r={r}
                       rally={cur}
-                      player={player}
+                      canEdit={canEdit}
                       now={now}
+                      playClip={playClip}
+                      drafts={drafts}
+                      draftKey={`${det?.importedAt ?? ''}:${cur.key}`}
                       keys={coderKeys}
+                      onReady={setCoderReady}
                       onSaved={() => {
                         setStatus(cur, 'ok');
                         if (!onlyPending) next();
                       }}
                     />
                   )}
-                  <p className="small muted">{t('recognition.review.keys')}</p>
+                  {!coderReady && <p className="small muted">{t('recognition.review.keys')}</p>}
                 </div>
               )}
             </div>

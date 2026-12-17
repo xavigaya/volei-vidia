@@ -359,12 +359,15 @@ Apartat *Revisió de jugades* de la pestanya *Anàlisi assistida* (migració `00
 
 **Codificació dels tocs (etapa 1.4, segona part, `src/recognition/assist.ts` i `RallyCoder.tsx`):**
 
-- A sota de la jugada actual hi ha la llista de tocs (un per contacte detectat). Per a cada toc es proposen l'equip, el fonament i el jugador amb la lògica de joc de la fase 0 (`suggestNext`), a partir de l'estat del partit a l'inici de la jugada i dels tocs anteriors. Un contacte de l'altre equip menys de 0,35 s després d'un atac es proposa com a bloqueig.
-- L'analista només confirma o canvia el jugador (els candidats ordenats, o el dorsal amb les xifres) i posa la qualificació. La de l'últim toc es proposa amb el guanyador del punt de l'acta (`#` si guanya qui toca amb S/A/B, `=` si el perd). Les propostes es veuen amb la vora discontínua.
-- Es poden eliminar contactes falsos i afegir-ne al moment actual del vídeo. Cada canvi recalcula les propostes dels tocs següents.
-- En desar, els tocs es validen amb el motor del partit (servidor, jugadors al camp, jugada ja tancada) i es comparen amb el guanyador de l'acta; si cap toc decideix el punt, s'afegeix el punt del guanyador. Les accions es desen a `match_events` com les manuals, amb l'instant de vídeo de cada contacte, i la jugada queda confirmada.
-- Les jugades es codifiquen en ordre: només es pot codificar la jugada que correspon al punt següent del partit (cal l'alineació del set al Marcador).
-- Teclat: ↑/↓ toc, xifres = dorsal, `# + ! - / =` qualificació (passa al toc següent sense qualificar), Retorn desa, Supr elimina el toc, T afegeix un toc.
+- A sota de la jugada actual hi ha una tira amb tots els tocs (un per contacte detectat) i un editor per al toc actiu. Per a cada toc es proposen l'equip, el fonament i el jugador amb la lògica de joc de la fase 0 (`suggestNext`), a partir de l'estat del partit a l'inici de la jugada i dels tocs anteriors. Un contacte de l'altre equip menys de 0,35 s després d'un atac es proposa com a bloqueig.
+- Fiabilitat del jugador proposat: *segur* (el servidor, per la rotació), *proposta* (segons el sistema de joc i de recepció) o *sense proposta* (sense sistema de joc no se'n proposa cap). Qui acaba de tocar no es proposa per al toc següent del seu equip (tret del bloqueig). Sempre es poden triar tots els jugadors al camp.
+- L'analista només confirma o canvia el jugador i posa la qualificació, que passa al toc següent sense acabar. La qualificació dels últims tocs es proposa amb el guanyador de l'acta: `#`/`=` per a l'últim toc, i les parelles coherents `A/`+`B#` i `A#`+`B=`/`D=`. Les propostes es veuen amb la vora discontínua.
+- Vídeo: en canviar de toc es reprodueix el contacte (0,8 s abans i 0,4 s després) a la velocitat triada (0,5×, 0,75× o 1×); es pot desactivar.
+- Es poden eliminar contactes falsos i afegir-ne al moment actual del vídeo. Cada canvi recalcula les propostes dels tocs següents. Els canvis es conserven en navegar entre jugades durant la sessió.
+- En desar, els tocs es validen amb el motor del partit (servidor, jugadors al camp, doble toc, tocs després de tancar la jugada tret de la complementària), es comparen amb el guanyador de l'acta i es comprova que la jugada suma exactament un punt; si cap toc decideix el punt, s'afegeix el punt del guanyador. Les accions es desen totes juntes (`appendMany`: si una falla, no se'n desa cap) a `match_events` com les manuals, amb l'instant de vídeo de cada contacte, i la jugada queda confirmada. Si hi ha un impediment, s'indica el toc i s'hi pot anar.
+- Les jugades es codifiquen en ordre: només es pot codificar la jugada que correspon al punt següent del partit (cal l'alineació del set al Marcador). Les jugades ja codificades no es poden descartar ni moure, i no se'n poden afegir abans.
+- Teclat: ↑/↓ toc · xifres = dorsal (Retrocés esborra) · `# + ! - / =` o `Q W E R T Y` qualificació · Maj+lletra fonament · C equip · V torna a veure · Esc recupera la proposta · Supr no és un toc · N afegeix un toc · Retorn desa · Maj+Supr descarta la jugada. AltGr funciona per escriure `#`.
+- En pantalles tàctils, els botons fan 48 px d'alçada.
 
 ### 8.4 Cua de revisió
 

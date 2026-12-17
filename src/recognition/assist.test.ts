@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyEvent, initialState, type MatchState } from '../engine/match';
 import { newReceptionSystem } from './reception';
-import { buildRallyEvents, closingEvaluation, planRally } from './assist';
+import { buildRallyEvents, closingEvaluation, codedPoints, planRally, rallyReadiness } from './assist';
 import type { SuggestContext } from './suggest';
 
 // Mateixos equips que suggest.test.ts
@@ -53,7 +53,33 @@ describe('codificació assistida d\'una jugada', () => {
     ]);
     expect(plan[1]).toMatchObject({ player: 5, evaluation: '+', proposed: { player: false, evaluation: false } });
     expect(plan[2].skill).toBe('E');
-    expect(plan[2].candidates.map((c) => c.player)).not.toContain(5);
+    // Qui ha rebut no pot tornar a tocar: no es proposa (queda l'últim de la llista)
+    expect(plan[2].player).not.toBe(5);
+    expect(plan[2].candidates[plan[2].candidates.length - 1].player).toBe(5);
+  });
+
+  it('els candidats inclouen tots els jugadors al camp', () => {
+    const plan = planRally(start('H'), ctx, [{ t: 10, side: 'H' }, { t: 11, side: 'A' }]);
+    expect(plan[1].candidates.map((c) => c.player).sort((a, b) => a - b)).toEqual([1, 3, 5, 10, 14, 20]);
+  });
+
+  it('sense sistema de joc, el jugador queda per triar (tret del servidor)', () => {
+    const none: SuggestContext = { H: { system: null, reception: null }, A: { system: null, reception: null } };
+    const plan = planRally(start('H'), none, [{ t: 10, side: 'H' }, { t: 11, side: 'A' }]);
+    expect(plan[0]).toMatchObject({ player: 2, confidence: 'sure' });
+    expect(plan[1]).toMatchObject({ player: null, confidence: 'unknown' });
+  });
+
+  it('atac bloquejat: proposa A/ i B# amb el guanyador de l\'acta', () => {
+    const touches = [
+      { t: 10, side: 'H' as const },
+      { t: 11, side: 'A' as const },
+      { t: 12, side: 'A' as const },
+      { t: 13, side: 'A' as const },
+      { t: 13.2, side: 'H' as const },
+    ];
+    expect(planRally(start('H'), ctx, touches, 'H').slice(3).map((p) => p.evaluation)).toEqual(['/', '#']);
+    expect(planRally(start('H'), ctx, touches, 'A').slice(3).map((p) => p.evaluation)).toEqual(['#', '=']);
   });
 
   it('sense costat detectat, segueix la proposta principal', () => {
@@ -123,8 +149,53 @@ describe('conversió a esdeveniments', () => {
     const p = plan('A', ['+', '+', '+', '#']);
     const extra = { ...p[3], t: 14, side: 'H' as const, skill: 'D' as const, player: 4, evaluation: '+' as const };
     const r = buildRallyEvents(start('H'), [...p, extra], 'A');
-    expect(r.ok).toBe(false);
+    expect(r).toEqual({ ok: false, error: { code: 'after_point', index: 4 } });
     const block = { ...extra, skill: 'B' as const, player: 7, evaluation: '=' as const };
     expect(buildRallyEvents(start('H'), [...p, block], 'A').ok).toBe(true);
+  });
+});
+
+describe('jugades consecutives i validacions', () => {
+  it('un ace després d\'un error de recepció compta com a jugada nova', () => {
+    // Jugada 1: S+ local, R= visitant → punt local
+    const p1 = planRally(start('H'), ctx, [{ t: 1, side: 'H', evaluation: '+' }, { t: 2, side: 'A', evaluation: '=' }], 'H');
+    const r1 = buildRallyEvents(start('H'), p1, 'H');
+    expect(r1.ok).toBe(true);
+    let s = start('H');
+    if (r1.ok) for (const e of r1.rally.events) s = applyEvent(s, e.data);
+    expect(s.score).toEqual({ H: 1, A: 0 });
+    // Jugada 2: ace del mateix servidor
+    const p2 = planRally(s, ctx, [{ t: 10, side: 'H' }], 'H');
+    expect(p2[0].evaluation).toBe('#');
+    const r2 = buildRallyEvents(s, p2, 'H');
+    expect(r2.ok).toBe(true);
+    if (r2.ok) for (const e of r2.rally.events) s = applyEvent(s, e.data);
+    expect(s.score).toEqual({ H: 2, A: 0 });
+  });
+
+  it('dos tocs seguits del mateix jugador no es poden desar', () => {
+    const p = planRally(start('H'), ctx, [
+      { t: 1, side: 'H', evaluation: '+' },
+      { t: 2, side: 'A', player: 5, evaluation: '+' },
+      { t: 3, side: 'A', player: 5, evaluation: '+' },
+      { t: 4, side: 'A', evaluation: '#' },
+    ], 'A');
+    expect(buildRallyEvents(start('H'), p, 'A')).toEqual({ ok: false, error: { code: 'double_touch', index: 2 } });
+  });
+});
+
+describe('jugada a codificar', () => {
+  it('només es pot codificar la que correspon al punt següent', () => {
+    const s = start('H');
+    expect(rallyReadiness(s, { set: 1, index: 0 })).toBe('ready');
+    expect(rallyReadiness(s, { set: 1, index: 1 })).toBe('earlier');
+    expect(rallyReadiness(s, { set: null, index: null })).toBe('noset');
+    expect(rallyReadiness(initialState(), { set: 1, index: 0 })).toBe('lineup');
+    const after = applyEvent(s, { type: 'point', side: 'H' });
+    expect(codedPoints(after, 1)).toBe(1);
+    expect(rallyReadiness(after, { set: 1, index: 0 })).toBe('coded');
+    expect(rallyReadiness(after, { set: 1, index: 1 })).toBe('ready');
+    const open = applyEvent(after, { type: 'action', side: 'H', player: 2, skill: 'S', evaluation: '+' });
+    expect(rallyReadiness(open, { set: 1, index: 1 })).toBe('open');
   });
 });

@@ -1098,33 +1098,53 @@
       "ball": "ball",
       "keys": "Keyboard: Enter confirms · Del discards · ←/→ previous/next rally · P plays · Space pauses · I/F start/end here · A adds · ,/. ±2 s",
       "allSets": "All sets",
-      "onlyPending": "Pending only"
+      "onlyPending": "Pending only",
+      "codedLocked": "This rally (or the ones around it) is already coded in the match: it cannot be discarded or moved, and no rally can be added before it."
     },
     "coder": {
       "title": "Touches in this rally",
-      "help": "For each touch, confirm or change the suggested player and add the rating. When you save, the actions are added to the match.",
+      "progress": "{{done}} of {{total}} touches complete",
+      "readOnly": "Read only",
       "touch": "Touch {{n}}",
-      "seek": "Go to this touch in the video",
+      "touchOf": "Touch {{n}} of {{total}}",
       "switchSide": "Switch team",
       "skill": "Skill",
       "player": "Player",
       "quality": "Rating",
-      "removeTouch": "Not a touch: remove it",
+      "pickPlayer": "Choose the player (or type the shirt number)",
+      "confidence": {
+        "sure": "Certain",
+        "likely": "Suggested",
+        "unknown": "No suggestion"
+      },
+      "replay": "Watch the touch again",
+      "resetTouch": "Restore the suggestion",
+      "removeTouch": "Not a touch",
       "addTouch": "Add a touch here",
       "winner": "Point won by:",
-      "save": "Save rally",
-      "noContacts": "The tool found no contacts in this rally.",
-      "keys": "Keys: ↑/↓ previous/next touch · shirt number with the digits · # + ! - / = rating (moves to the next touch) · Enter saves · Del removes the touch · T adds a touch here",
+      "autoplay": "Play each touch",
+      "speed": "Speed",
+      "save": "Save rally and continue",
+      "goThere": "Go there",
+      "noContacts": "The tool found no contacts in this rally: add its touches at the right moment of the video.",
+      "keys": "Keys: ↑/↓ touch · digits = shirt number (Backspace deletes) · # + ! - / = or Q W E R T Y rating and next touch · Shift+letter skill · C team · V watch again · Esc restores the suggestion · Del not a touch · N adds a touch · Enter saves · ←/→ rally · P plays the rally · Shift+Del discards the rally",
       "state": {
         "coded": "This rally is already coded in the match.",
         "earlier": "To code its touches, first code the earlier rallies of this set (in order).",
-        "lineup": "To code its touches, first enter the set lineup in the Scoreboard."
+        "lineup": "To code its touches, first enter the set lineup in the Scoreboard.",
+        "open": "There is a half-coded rally in the Scoreboard: finish or undo it before continuing here.",
+        "setOver": "According to the coded match, this set is already over: this rally is extra, or there is an extra one before it.",
+        "noset": "This rally has no set assigned: it cannot be coded."
       },
       "errors": {
         "empty": "The rally has no touches.",
         "incomplete": "Touch {{n}} is missing the player or the rating.",
+        "doubleTouch": "Touch {{n}}: the same player cannot make two touches in a row.",
+        "afterPoint": "Touch {{n}}: the rally had already ended with the previous touch. Check its rating or remove this touch.",
         "noWinner": "Choose which team wins the point.",
-        "mismatch": "With these touches {{coded}} wins the point, but the scoresheet says {{expected}}. Check the rating of the last touch."
+        "mismatch": "With these touches {{coded}} wins the point, but the scoresheet says {{expected}}. Check the rating of the last touches.",
+        "points": "This rally does not add exactly one point to the winner. Check the rating of the last touches.",
+        "saveFailed": "Could not save ({{error}}). Your corrections are kept: try again."
       }
     }
   }

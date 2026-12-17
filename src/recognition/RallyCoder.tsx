@@ -6,8 +6,7 @@ import { playerDisplayName } from '../lib/types';
 import { EVAL_KEY } from '../matches/Legend';
 import { engineErrorText } from '../matches/LiveScoring';
 import type { UseMatch } from '../matches/useMatch';
-import type { PlayerHandle } from '../video/VideoPlayer';
-import { buildRallyEvents, planRally, type BuildError, type TouchInput } from './assist';
+import { buildRallyEvents, planRally, rallyReadiness, type BuildError, type PlannedTouch, type TouchInput } from './assist';
 import type { WorkRally } from './review';
 import type { UseRecognition } from './useRecognition';
 import { suggestContext } from './useSuggestion';
@@ -16,54 +15,94 @@ interface Props {
   m: UseMatch;
   r: UseRecognition;
   rally: WorkRally;
-  player: MutableRefObject<PlayerHandle | null>;
+  canEdit: boolean;
   now: number | null;
+  // Reprodueix un tros del vídeo i s'atura al final
+  playClip: (from: number, to: number, rate: number) => void;
+  // Esborranys de cada jugada durant la sessió (no es perden en navegar)
+  drafts: MutableRefObject<Map<string, TouchInput[]>>;
+  draftKey: string;
   // Tecles: el panell de revisió hi passa cada tecla abans de tractar-la ell
   keys: MutableRefObject<((e: KeyboardEvent) => boolean) | null>;
+  onReady: (ready: boolean) => void;
   onSaved: () => void;
 }
 
 const DIGIT_WAIT = 700; // ms per escriure un dorsal de dues xifres
+const CLIP_BEFORE = 0.8; // segons abans i després del contacte
+const CLIP_AFTER = 0.4;
+// Tecles alternatives a la fila de dalt (una sola mà): Q W E R T Y = # + ! - / =
+const EVAL_ALIASES: Record<string, Evaluation> = { q: '#', w: '+', e: '!', r: '-', t: '/', y: '=' };
+const ALIAS_OF: Record<Evaluation, string> = { '#': 'Q', '+': 'W', '!': 'E', '-': 'R', '/': 'T', '=': 'Y' };
+const RATES = [0.5, 0.75, 1];
+const AUTOPLAY_KEY = 'svidia.coder.autoplay';
+const RATE_KEY = 'svidia.coder.rate';
 
-// Estat de la jugada respecte del partit codificat
-type Readiness = 'ready' | 'coded' | 'earlier' | 'lineup';
-
-function readiness(m: UseMatch, w: WorkRally): Readiness {
-  const s = m.state;
-  if (!s || w.set == null || w.index == null) return 'earlier';
-  const played = s.score.H + s.score.A;
-  if (s.currentSet > w.set || (s.currentSet === w.set && played > w.index)) return 'coded';
-  if (s.phase === 'match_over') return 'coded';
-  if (s.currentSet < w.set) return s.phase === 'awaiting_lineup' && s.currentSet === w.set - 1 && w.index === 0 ? 'lineup' : 'earlier';
-  if (s.phase !== 'in_play' || played < w.index || s.rally.length > 0) return 'earlier';
-  return 'ready';
+function readSetting<T>(key: string, parse: (v: string) => T, fallback: T): T {
+  try {
+    const v = localStorage.getItem(key);
+    return v == null ? fallback : parse(v);
+  } catch {
+    return fallback;
+  }
+}
+function writeSetting(key: string, v: string) {
+  try {
+    localStorage.setItem(key, v);
+  } catch {
+    /* sense emmagatzematge */
+  }
 }
 
 const initialTouches = (w: WorkRally): TouchInput[] =>
   (w.detected?.contacts ?? []).map((c) => ({ t: c.t, side: c.side === 'H' || c.side === 'A' ? c.side : null }));
 
-// Codificació dels tocs d'una jugada revisada: per a cada toc, el jugador
-// (proposat) i la qualificació. En desar, es creen les accions del partit.
-export function RallyCoder({ m, r, rally, player, now, keys, onSaved }: Props) {
+const isDone = (p: PlannedTouch) => p.player != null && p.evaluation != null;
+
+// Classe d'un botó d'opció: triat i, si és una proposta, amb la vora discontínua
+const optionClass = (base: string, on: boolean, proposed: boolean) =>
+  [base, on ? 'on' : '', on && proposed ? 'proposed' : ''].filter(Boolean).join(' ');
+
+// Codificació dels tocs d'una jugada revisada. Una tira amb tots els tocs i
+// un editor per al toc actiu: jugador (proposat) i qualificació. En desar,
+// les accions s'afegeixen al partit com una unitat.
+export function RallyCoder(props: Props) {
+  const { m, r, rally, canEdit, now, playClip, drafts, draftKey, keys, onReady, onSaved } = props;
   const { t } = useTranslation();
   const match = m.match!;
-  const [touches, setTouches] = useState<TouchInput[]>(() => initialTouches(rally));
+  const [touches, setTouchesState] = useState<TouchInput[]>(() => drafts.current.get(draftKey) ?? initialTouches(rally));
   const [focus, setFocus] = useState(0);
   const [winnerPick, setWinnerPick] = useState<Side | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const digits = useRef<{ text: string; at: number }>({ text: '', at: 0 });
+  const [autoplay, setAutoplay] = useState(() => readSetting(AUTOPLAY_KEY, (v) => v !== '0', true));
+  const [rate, setRate] = useState(() => readSetting(RATE_KEY, (v) => (RATES.includes(Number(v)) ? Number(v) : 0.75), 0.75));
+  const digits = useRef('');
+  const digitsAt = useRef(0);
 
-  // Cada jugada comença amb els seus contactes
+  // Cada jugada recupera el seu esborrany (o els contactes detectats)
   useEffect(() => {
-    setTouches(initialTouches(rally));
+    setTouchesState(drafts.current.get(draftKey) ?? initialTouches(rally));
     setFocus(0);
     setWinnerPick(null);
-    setError(null);
-  }, [rally.key]);
+    setSaveError(null);
+    digits.current = '';
+  }, [draftKey]);
+
+  const setTouches = (f: (list: TouchInput[]) => TouchInput[]) => {
+    setSaveError(null);
+    setTouchesState((list) => {
+      const next = f(list);
+      drafts.current.set(draftKey, next);
+      return next;
+    });
+  };
 
   const state = m.state;
-  const ready = readiness(m, rally);
+  const ready = rallyReadiness(state, rally);
+  const editable = canEdit && m.canCode && ready === 'ready';
+  useEffect(() => onReady(editable), [editable, onReady]);
+
   const ctx = useMemo(
     () => (state ? suggestContext(state, r.setSystemsList, r.receptionFor) : null),
     [state, r.setSystemsList, r.receptionFor],
@@ -74,6 +113,8 @@ export function RallyCoder({ m, r, rally, player, now, keys, onSaved }: Props) {
     [state, ctx, ready, touches, winner],
   );
   const built = useMemo(() => (state && plan.length ? buildRallyEvents(state, plan, winner) : null), [state, plan, winner]);
+  const cur = plan[Math.min(focus, plan.length - 1)] ?? null;
+  const focusIndex = cur ? Math.min(focus, plan.length - 1) : 0;
 
   const names = useMemo(() => {
     const map = new Map<string, string>();
@@ -82,65 +123,77 @@ export function RallyCoder({ m, r, rally, player, now, keys, onSaved }: Props) {
   }, [m.players]);
   const teamShort = (s: Side) => (s === 'H' ? match.home.short_name || match.home.name : match.away.short_name || match.away.name);
 
-  const update = (i: number, patch: Partial<TouchInput>) => {
-    setError(null);
-    setTouches((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  };
-  const seekTo = (i: number) => {
-    const tt = plan[i]?.t ?? touches[i]?.t;
-    if (tt == null || !player.current) return;
-    player.current.pause();
-    player.current.seek(tt - 0.6);
-  };
-  const focusTouch = (i: number) => {
-    if (i < 0 || i >= touches.length) return;
+  // --- Navegació i vídeo ----------------------------------------------------
+  const clipOf = (tt: number) => playClip(tt - CLIP_BEFORE, tt + CLIP_AFTER, rate);
+  const goTo = (i: number, list: { t: number }[] = plan) => {
+    if (i < 0 || i >= list.length) return;
+    digits.current = '';
     setFocus(i);
-    seekTo(i);
+    if (autoplay) clipOf(list[i].t);
   };
-  const nextIncomplete = (from: number, list = plan) => {
+  const firstTodo = (list: PlannedTouch[], from: number) => {
     for (let k = 1; k <= list.length; k++) {
       const j = (from + k) % list.length;
-      if (list[j].player == null || list[j].evaluation == null) return j;
+      if (!isDone(list[j])) return j;
     }
     return -1;
   };
+
+  // --- Edició --------------------------------------------------------------
+  const update = (i: number, patch: Partial<TouchInput>) => setTouches((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const setEvaluation = (i: number, ev: Evaluation) => {
-    update(i, { evaluation: ev });
-    // Passa al toc següent sense qualificar
-    const after = plan.map((p, j) => (j === i ? { ...p, evaluation: ev } : p));
-    const j = nextIncomplete(i, after);
-    if (j >= 0) focusTouch(j);
+    digits.current = '';
+    const nextTouches = touches.map((x, j) => (j === i ? { ...x, evaluation: ev } : x));
+    setTouches(() => nextTouches);
+    // El toc següent sense acabar es busca amb les propostes ja recalculades
+    const nextPlan = state && ctx ? planRally(state, ctx, nextTouches, winner) : plan;
+    const j = firstTodo(nextPlan, i);
+    if (j >= 0 && j !== i) goTo(j, nextPlan);
+  };
+  const setPlayer = (i: number, player: number | null) => {
+    setFocus(i);
+    update(i, { player });
+  };
+  const resetTouch = (i: number) => {
+    digits.current = '';
+    update(i, { side: initialTouches(rally)[i]?.side ?? null, skill: null, player: null, evaluation: null });
   };
   const removeTouch = (i: number) => {
+    digits.current = '';
     setTouches((list) => list.filter((_, j) => j !== i));
-    setFocus((f) => Math.max(0, Math.min(f, touches.length - 2)));
+    setFocus(Math.max(0, Math.min(i, touches.length - 2)));
   };
   const addTouch = () => {
     if (now == null) return;
     const tt = Math.round(now * 100) / 100;
+    if (touches.some((x) => Math.abs(x.t - tt) < 0.05)) return;
     const list = [...touches, { t: tt }].sort((a, b) => a.t - b.t);
-    setTouches(list);
+    setTouches(() => list);
+    digits.current = '';
     setFocus(list.findIndex((x) => x.t === tt));
   };
 
   async function save() {
-    if (!built) return;
+    if (!editable || saving || !built) return;
     if (!built.ok) {
-      setError(errorText(built.error));
-      if (built.error.code === 'incomplete' || built.error.code === 'engine') focusTouch(built.error.index);
+      const at = 'index' in built.error ? built.error.index : -1;
+      if (at >= 0) goTo(at);
       return;
     }
     setSaving(true);
-    for (const ev of built.rally.events) {
-      const res = await m.append(ev.data, ev.videoTime);
+    try {
+      const res = await m.appendMany(built.rally.events);
       if (!res.ok) {
-        setSaving(false);
-        setError(engineErrorText(t, res.error));
+        setSaveError(engineErrorText(t, res.error));
         return;
       }
+      drafts.current.delete(draftKey);
+      onSaved();
+    } catch (e) {
+      setSaveError((e as Error).message);
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
-    onSaved();
   }
 
   function errorText(e: BuildError): string {
@@ -149,149 +202,236 @@ export function RallyCoder({ m, r, rally, player, now, keys, onSaved }: Props) {
         return t('recognition.coder.errors.empty');
       case 'incomplete':
         return t('recognition.coder.errors.incomplete', { n: e.index + 1 });
+      case 'double_touch':
+        return t('recognition.coder.errors.doubleTouch', { n: e.index + 1 });
+      case 'after_point':
+        return t('recognition.coder.errors.afterPoint', { n: e.index + 1 });
       case 'engine':
         return `${t('recognition.coder.touch', { n: e.index + 1 })}: ${engineErrorText(t, e.error)}`;
       case 'no_winner':
         return t('recognition.coder.errors.noWinner');
       case 'winner_mismatch':
         return t('recognition.coder.errors.mismatch', { coded: teamShort(e.coded), expected: teamShort(e.expected) });
+      case 'points':
+        return t('recognition.coder.errors.points');
     }
   }
 
-  // Tecles del codificador (tenen prioritat sobre les de la revisió)
+  // --- Teclat (té prioritat sobre les tecles de la revisió) -------------------
   keys.current = (e: KeyboardEvent) => {
-    if (ready !== 'ready' || !m.canCode || saving) return false;
+    if (!editable) return false;
+    if (saving) return true; // res fins que acabi el desament
     const k = e.key;
-    if (k === 'ArrowDown') focusTouch(Math.min(focus + 1, touches.length - 1));
-    else if (k === 'ArrowUp') focusTouch(Math.max(focus - 1, 0));
-    else if (/^[0-9]$/.test(k) && plan[focus]) {
-      const d = digits.current;
-      const nowMs = Date.now();
-      d.text = nowMs - d.at < DIGIT_WAIT && d.text.length < 2 ? d.text + k : k;
-      d.at = nowMs;
-      update(focus, { player: Number(d.text) });
-    } else if ((EVALUATIONS as string[]).includes(k) && plan[focus]) setEvaluation(focus, k as Evaluation);
+    const i = focusIndex;
+    const evaluation = (EVALUATIONS as string[]).includes(k) ? (k as Evaluation) : EVAL_ALIASES[k];
+    if (k === 'ArrowDown') goTo(Math.min(i + 1, plan.length - 1));
+    else if (k === 'ArrowUp') goTo(Math.max(i - 1, 0));
+    else if (/^[0-9]$/.test(k) && cur) {
+      const at = Date.now();
+      digits.current = at - digitsAt.current < DIGIT_WAIT && digits.current.length < 2 ? digits.current + k : k;
+      digitsAt.current = at;
+      update(i, { player: Number(digits.current) });
+    } else if (k === 'Backspace' && cur) {
+      digits.current = digits.current.slice(0, -1);
+      update(i, { player: digits.current ? Number(digits.current) : null });
+    } else if (evaluation && cur) setEvaluation(i, evaluation);
+    else if (e.shiftKey && (SKILLS as string[]).includes(k) && cur) update(i, { skill: k as Skill, player: null });
+    else if ((k === 'c' || k === 'C') && cur) update(i, { side: cur.side === 'H' ? 'A' : 'H', player: null });
+    else if ((k === 'v' || k === 'V') && cur) clipOf(cur.t);
+    else if (k === 'Escape' && cur) resetTouch(i);
     else if (k === 'Enter') void save();
-    else if (k === 'Delete' && touches.length > 0) removeTouch(focus);
-    else if (k === 't' || k === 'T') addTouch();
-    else return false;
+    else if (k === 'Delete' && !e.shiftKey && plan.length > 0) removeTouch(i);
+    else if (k === 'Insert' || k === 'n' || k === 'N') addTouch();
+    else if (k === 'x' || k === 'X') {
+      /* a la revisió descarta la jugada: aquí no fa res, per no perdre-la */
+    } else return false;
     return true;
   };
   useEffect(
     () => () => {
       keys.current = null;
+      onReady(false);
     },
-    [keys],
+    [keys, onReady],
   );
 
-  if (!rally.detected && touches.length === 0 && ready === 'ready') {
-    return (
-      <div className="small muted">
-        {t('recognition.coder.noContacts')}{' '}
-        {m.canCode && (
-          <button className="btn btn-sm" onClick={addTouch}>
-            + {t('recognition.coder.addTouch')}
-          </button>
-        )}
-      </div>
-    );
-  }
   if (ready !== 'ready') return <div className="small muted rc-state">{t(`recognition.coder.state.${ready}`)}</div>;
-  if (!ctx) return <div className="small muted">{t('recognition.coder.state.earlier')}</div>;
+  if (!ctx) return <div className="small muted rc-state">{t('recognition.coder.state.earlier')}</div>;
+
+  const doneCount = plan.filter(isDone).length;
+  const impediment = built && !built.ok ? built.error : null;
+  const curName = cur?.player != null ? names.get(`${cur.side}${cur.player}`) : undefined;
 
   return (
     <div className="stack-sm rc">
       <div className="row wrap rc-head">
         <strong>{t('recognition.coder.title')}</strong>
-        <span className="small muted">{t('recognition.coder.help')}</span>
+        <span className="small muted">{t('recognition.coder.progress', { done: doneCount, total: plan.length })}</span>
+        {!canEdit || !m.canCode ? <span className="badge">{t('recognition.coder.readOnly')}</span> : null}
       </div>
-      <ol className="rc-list">
-        {plan.map((p, i) => {
-          const name = p.player != null ? names.get(`${p.side}${p.player}`) : undefined;
-          const other = p.player != null && !p.candidates.slice(0, 4).some((c) => c.player === p.player);
-          return (
-            <li key={`${p.t}-${i}`} className={`rc-touch ${i === focus ? 'on' : ''} ${p.player == null || p.evaluation == null ? 'todo' : ''}`} onClick={() => setFocus(i)}>
-              <button className="rc-time mono small" onClick={() => focusTouch(i)} title={t('recognition.coder.seek')}>
-                {i + 1} · +{(p.t - rally.start).toFixed(1)}
-              </button>
+
+      {plan.length === 0 ? (
+        <div className="small muted">{t('recognition.coder.noContacts')}</div>
+      ) : (
+        <ol className="rc-strip">
+          {plan.map((p, i) => (
+            <li key={`${p.t}-${i}`}>
               <button
-                className={`chip-btn rc-side ${p.proposed.side ? 'proposed' : ''}`}
-                onClick={() => update(i, { side: p.side === 'H' ? 'A' : 'H', player: null })}
-                title={t('recognition.coder.switchSide')}
+                className={`rc-step ${i === focusIndex ? 'on' : ''} ${isDone(p) ? 'done' : 'todo'}`}
+                onClick={() => goTo(i)}
+                title={`${t('recognition.coder.touch', { n: i + 1 })} · +${(p.t - rally.start).toFixed(1)} s`}
               >
-                {teamShort(p.side)}
-              </button>
-              <select
-                className={`rc-skill ${p.proposed.skill ? 'proposed' : ''}`}
-                value={p.skill}
-                onChange={(e) => update(i, { skill: e.target.value as Skill, player: null })}
-                aria-label={t('recognition.coder.skill')}
-              >
-                {SKILLS.map((s) => (
-                  <option key={s} value={s}>
-                    {t(`skills.${s}`)}
-                  </option>
-                ))}
-              </select>
-              <div className="rc-players" role="group" aria-label={t('recognition.coder.player')}>
-                {p.candidates.slice(0, 4).map((c) => (
-                  <button
-                    key={c.player}
-                    className={`chip-btn ${c.player === p.player ? 'on' : ''} ${c.player === p.player && p.proposed.player ? 'proposed' : ''}`}
-                    onClick={() => update(i, { player: c.player })}
-                    title={names.get(`${p.side}${c.player}`) ?? ''}
-                  >
-                    <strong>{c.player}</strong>
-                    {c.label && <span className="small muted"> {c.label}</span>}
-                  </button>
-                ))}
-                {other && (
-                  <span className="chip-btn on" title={name}>
-                    <strong>{p.player}</strong>
-                  </span>
-                )}
-                <span className="small muted rc-name">{name ?? ''}</span>
-              </div>
-              <div className="rc-evals" role="group" aria-label={t('recognition.coder.quality')}>
-                {EVALUATIONS.map((ev) => (
-                  <button
-                    key={ev}
-                    className={`chip-btn mono ${p.evaluation === ev ? 'on' : ''} ${p.evaluation === ev && p.proposed.evaluation ? 'proposed' : ''}`}
-                    onClick={() => setEvaluation(i, ev)}
-                    title={t(`evals.${p.skill}.${EVAL_KEY[ev]}`)}
-                  >
-                    {ev}
-                  </button>
-                ))}
-              </div>
-              <button className="btn btn-sm rc-remove" onClick={() => removeTouch(i)} title={t('recognition.coder.removeTouch')} aria-label={t('recognition.coder.removeTouch')}>
-                ✕
+                <span className="rc-step-n">{i + 1}</span>
+                <span className="mono">
+                  {p.player ?? '?'} {p.skill}
+                  {p.evaluation ?? ''}
+                </span>
               </button>
             </li>
-          );
-        })}
-      </ol>
-      <div className="row wrap rc-foot">
-        <button className="btn btn-sm" onClick={addTouch} title="T">
-          + {t('recognition.coder.addTouch')}
-        </button>
-        {!rally.acta?.winner && (
-          <span className="row rc-winner">
-            <span className="small">{t('recognition.coder.winner')}</span>
-            {(['H', 'A'] as Side[]).map((s) => (
-              <button key={s} className={`chip-btn ${winnerPick === s ? 'on' : ''}`} onClick={() => setWinnerPick(s)}>
-                {teamShort(s)}
+          ))}
+        </ol>
+      )}
+
+      {cur && (
+        <div className="card stack-sm rc-editor">
+          <div className="row wrap rc-editor-head">
+            <strong>{t('recognition.coder.touchOf', { n: focusIndex + 1, total: plan.length })}</strong>
+            <span className="mono small muted">+{(cur.t - rally.start).toFixed(1)} s</span>
+            <button
+              className={`chip-btn ${cur.proposed.side ? 'proposed' : ''}`}
+              disabled={!editable}
+              onClick={() => update(focusIndex, { side: cur.side === 'H' ? 'A' : 'H', player: null })}
+              title={`${t('recognition.coder.switchSide')} (C)`}
+            >
+              {teamShort(cur.side)}
+            </button>
+            <select
+              className={cur.proposed.skill ? 'proposed' : ''}
+              value={cur.skill}
+              disabled={!editable}
+              aria-label={t('recognition.coder.skill')}
+              onChange={(e) => {
+                update(focusIndex, { skill: e.target.value as Skill, player: null });
+                e.target.blur(); // les dreceres tornen a funcionar
+              }}
+            >
+              {SKILLS.map((s) => (
+                <option key={s} value={s}>
+                  {t(`skills.${s}`)} ({s})
+                </option>
+              ))}
+            </select>
+            <span className={`badge rc-conf-${cur.confidence}`}>{t(`recognition.coder.confidence.${cur.confidence}`)}</span>
+            <button className="btn btn-sm" onClick={() => clipOf(cur.t)} title="V">
+              ↻ {t('recognition.coder.replay')}
+            </button>
+          </div>
+
+          <div className="rc-players" role="group" aria-label={t('recognition.coder.player')}>
+            {cur.candidates.map((c) => (
+              <button
+                key={c.player}
+                className={optionClass('chip-btn rc-player', c.player === cur.player, cur.proposed.player)}
+                disabled={!editable}
+                onClick={() => setPlayer(focusIndex, c.player)}
+                title={names.get(`${cur.side}${c.player}`) ?? ''}
+              >
+                <strong>{c.player}</strong>
+                {c.label && <span className="small"> {c.label}</span>}
               </button>
             ))}
-          </span>
-        )}
-        <button className="btn btn-sm btn-primary" disabled={saving || !built?.ok} onClick={() => void save()} title="Retorn">
-          ✓ {t('recognition.coder.save')}
-        </button>
-        {built && !built.ok && built.error.code !== 'incomplete' && <span className="small warn-text">{errorText(built.error)}</span>}
-        {error && <span className="small warn-text">{error}</span>}
-      </div>
-      <p className="small muted">{t('recognition.coder.keys')}</p>
+            <span className="small muted rc-name">{curName ?? (cur.player == null ? t('recognition.coder.pickPlayer') : '')}</span>
+          </div>
+
+          <div className="rc-evals" role="group" aria-label={t('recognition.coder.quality')}>
+            {EVALUATIONS.map((ev) => (
+              <button
+                key={ev}
+                className={optionClass('chip-btn rc-eval', cur.evaluation === ev, cur.proposed.evaluation)}
+                disabled={!editable}
+                onClick={() => setEvaluation(focusIndex, ev)}
+                title={t(`evals.${cur.skill}.${EVAL_KEY[ev]}`)}
+              >
+                <span className="mono rc-eval-sym">{ev}</span>
+                <span className="small rc-eval-text">{t(`evals.${cur.skill}.${EVAL_KEY[ev]}`)}</span>
+                <kbd className="rc-key">{ALIAS_OF[ev]}</kbd>
+              </button>
+            ))}
+          </div>
+
+          {editable && (
+            <div className="row wrap rc-editor-foot">
+              <button className="btn btn-sm" onClick={() => resetTouch(focusIndex)} title="Esc">
+                {t('recognition.coder.resetTouch')}
+              </button>
+              <span className="rc-spacer" />
+              <button className="btn btn-sm btn-danger" onClick={() => removeTouch(focusIndex)} title="Supr">
+                ✕ {t('recognition.coder.removeTouch')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {editable && (
+        <div className="row wrap rc-foot">
+          <button className="btn btn-sm" onClick={addTouch} disabled={now == null} title="N / Insert">
+            + {t('recognition.coder.addTouch')}
+          </button>
+          {!rally.acta?.winner && (
+            <span className="row rc-winner">
+              <span className="small">{t('recognition.coder.winner')}</span>
+              {(['H', 'A'] as Side[]).map((s) => (
+                <button key={s} className={`chip-btn ${winnerPick === s ? 'on' : ''}`} onClick={() => setWinnerPick(s)}>
+                  {teamShort(s)}
+                </button>
+              ))}
+            </span>
+          )}
+          <label className="check small">
+            <input
+              type="checkbox"
+              checked={autoplay}
+              onChange={(e) => {
+                setAutoplay(e.target.checked);
+                writeSetting(AUTOPLAY_KEY, e.target.checked ? '1' : '0');
+              }}
+            />
+            {t('recognition.coder.autoplay')}
+          </label>
+          <select
+            value={rate}
+            aria-label={t('recognition.coder.speed')}
+            onChange={(e) => {
+              setRate(Number(e.target.value));
+              writeSetting(RATE_KEY, e.target.value);
+              e.target.blur();
+            }}
+          >
+            {RATES.map((v) => (
+              <option key={v} value={v}>
+                {v}×
+              </option>
+            ))}
+          </select>
+          <span className="rc-spacer" />
+          <button className="btn btn-primary rc-save" disabled={saving} onClick={() => void save()} title="Retorn">
+            ✓ {t('recognition.coder.save')}
+          </button>
+        </div>
+      )}
+      {impediment && (
+        <div className="small warn-text rc-impediment">
+          {errorText(impediment)}
+          {'index' in impediment && (
+            <button className="btn btn-sm" onClick={() => goTo(impediment.index)}>
+              {t('recognition.coder.goThere')}
+            </button>
+          )}
+        </div>
+      )}
+      {saveError && <div className="small warn-text">{t('recognition.coder.errors.saveFailed', { error: saveError })}</div>}
+      {editable && <p className="small muted">{t('recognition.coder.keys')}</p>}
     </div>
   );
 }
