@@ -26,6 +26,9 @@ export interface TouchInput {
   skill?: Skill | null;
   player?: number | null;
   evaluation?: Evaluation | null;
+  // Equip i fonament que tenia el toc quan l'analista va triar jugador o
+  // qualificació: si una correcció anterior els canvia, la tria ja no val
+  chosenFor?: { side: Side; skill: Skill } | null;
 }
 
 // Fiabilitat del jugador proposat:
@@ -134,40 +137,44 @@ export function planRally(state: MatchState, ctx: SuggestContext, touches: Touch
     const ordered = allCandidates(state, side, match?.candidates ?? []);
     // Qui acaba de tocar passa al final de la llista
     const candidates = [...ordered.filter((c) => c.player !== excluded), ...ordered.filter((c) => c.player === excluded)];
+    // Tria feta per a una altra acció (equip o fonament canviats): es torna a demanar
+    const stale = !!input.chosenFor && (input.chosenFor.side !== side || input.chosenFor.skill !== skill);
+    const chosenPlayer = stale ? null : input.player ?? null;
+    const chosenEvaluation = stale ? null : input.evaluation ?? null;
     const isServe = skill === 'S' && rally.length === 0;
     const confidence: Confidence = isServe ? 'sure' : match && ctx[side].system ? 'likely' : 'unknown';
-    const proposal = confidence === 'unknown' ? null : candidates.find((c) => c.player !== excluded)?.player ?? null;
-    const player = input.player ?? proposal;
+    const proposal = confidence === 'unknown' || stale ? null : candidates.find((c) => c.player !== excluded)?.player ?? null;
+    const player = chosenPlayer ?? proposal;
     out.push({
       t: input.t,
       side,
       skill,
       player,
-      evaluation: input.evaluation ?? null,
+      evaluation: chosenEvaluation,
       candidates,
       confidence,
       proposed: {
         side: input.side == null,
         skill: input.skill == null,
-        player: input.player == null,
-        evaluation: input.evaluation == null,
+        player: chosenPlayer == null,
+        evaluation: chosenEvaluation == null,
       },
     });
     // Per als tocs següents es fa servir el que hi ha (proposat o triat). Un
     // jugador o una qualificació que falten no aturen la seqüència de fonaments
     // (la qualificació compta com a neutra)
-    rally.push({ side, player: player ?? UNKNOWN_PLAYER, skill, evaluation: input.evaluation ?? '!' });
+    rally.push({ side, player: player ?? UNKNOWN_PLAYER, skill, evaluation: chosenEvaluation ?? '!' });
   });
-  proposeClosing(out, touches, winner);
+  proposeClosing(out, winner);
   return out;
 }
 
 // Qualificacions proposades per als últims tocs (només on l'analista no n'ha posat)
-function proposeClosing(out: PlannedTouch[], touches: TouchInput[], winner: Side | null) {
+function proposeClosing(out: PlannedTouch[], winner: Side | null) {
   const n = out.length;
   if (!n) return;
   const set = (i: number, ev: Evaluation | null) => {
-    if (ev && touches[i].evaluation == null) out[i].evaluation = ev;
+    if (ev && out[i].proposed.evaluation) out[i].evaluation = ev;
   };
   const pair = n >= 2 ? closingPair(out[n - 2], out[n - 1], winner) : null;
   if (pair) {

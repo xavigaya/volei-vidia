@@ -79,6 +79,17 @@ describe('codificació assistida d\'una jugada', () => {
     expect(plan[2]).toMatchObject({ skill: 'E', player: 0 });
   });
 
+  it('una tria feta per a una altra acció es torna a demanar', () => {
+    // El tercer toc es va confirmar com a col·locació visitant
+    const third = { t: 3, player: 3, evaluation: '=' as const, chosenFor: { side: 'A' as const, skill: 'E' as const } };
+    const ok = planRally(start('H'), ctx, [{ t: 1, side: 'H' }, { t: 2 }, third]);
+    expect(ok[2]).toMatchObject({ side: 'A', skill: 'E', player: 3, evaluation: '=' });
+    // Una recepció ja retornada (/) fa que el toc següent sigui de l'altre equip
+    const fixed = planRally(start('H'), ctx, [{ t: 1, side: 'H' }, { t: 2, evaluation: '/' }, third]);
+    expect(fixed[2].side).toBe('H');
+    expect(fixed[2]).toMatchObject({ player: null, evaluation: null });
+  });
+
   it('sense jugadors triats, la seqüència de fonaments continua', () => {
     const none: SuggestContext = { H: { system: null, reception: null }, A: { system: null, reception: null } };
     const sides = ['H', 'A', 'A', 'A'] as const;

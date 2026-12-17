@@ -24,6 +24,10 @@ interface Props {
   draftKey: string;
   // Tecles: el panell de revisió hi passa cada tecla abans de tractar-la ell
   keys: MutableRefObject<((e: KeyboardEvent) => boolean) | null>;
+  // El panell hi deixa la funció per cancel·lar la reproducció programada
+  cancelClip: MutableRefObject<(() => void) | null>;
+  // Hi ha una importació en curs: no es pot desar
+  blocked: boolean;
   onReady: (ready: boolean) => void;
   onSaving: (saving: boolean) => void;
   onSaved: () => void;
@@ -86,7 +90,7 @@ const optionClass = (base: string, on: boolean, proposed: boolean) =>
 // un editor per al toc actiu: jugador (proposat) i qualificació. En desar,
 // les accions s'afegeixen al partit com una unitat.
 export function RallyCoder(props: Props) {
-  const { m, r, rally, canEdit, now, playClip, drafts, draftKey, keys, onReady, onSaving, onSaved } = props;
+  const { m, r, rally, canEdit, now, playClip, drafts, draftKey, keys, cancelClip, blocked, onReady, onSaving, onSaved } = props;
   const { t } = useTranslation();
   const match = m.match!;
   const draft0 = drafts.current.get(draftKey) ?? emptyDraft(rally);
@@ -107,6 +111,7 @@ export function RallyCoder(props: Props) {
     if (clipTimer.current != null) window.clearTimeout(clipTimer.current);
     clipTimer.current = null;
   };
+  cancelClip.current = cancelClipTimer;
 
   // L'esborrany es conserva en navegar entre jugades durant la sessió
   const remember = (patch: Partial<Draft>) => {
@@ -136,7 +141,7 @@ export function RallyCoder(props: Props) {
   const ready = rallyReadiness(state, rally);
   const editable = canEdit && m.canCode && ready === 'ready';
   // Disponibilitat dels controls: a més, no mentre es desa
-  const interactive = editable && !saving;
+  const interactive = editable && !saving && !blocked;
   useEffect(() => onReady(editable), [editable, onReady]);
 
   const ctx = useMemo(
@@ -206,7 +211,8 @@ export function RallyCoder(props: Props) {
     digits.current = '';
     // Qualificar confirma el jugador proposat (ja no es recalcula)
     const player = touches[i]?.player ?? plan[i]?.player ?? null;
-    const nextTouches = touches.map((x, j) => (j === i ? { ...x, evaluation: ev, player } : x));
+    const chosenFor = { side: plan[i].side, skill: plan[i].skill };
+    const nextTouches = touches.map((x, j) => (j === i ? { ...x, evaluation: ev, player, chosenFor } : x));
     setTouches(() => nextTouches);
     // El toc següent sense acabar es busca amb les propostes ja recalculades
     const nextPlan = state && ctx ? planRally(state, ctx, nextTouches, winner) : plan;
@@ -225,19 +231,20 @@ export function RallyCoder(props: Props) {
   const setPlayer = (i: number, player: number | null) => {
     digits.current = '';
     setFocus(i);
-    update(i, { player });
+    update(i, { player, chosenFor: { side: plan[i].side, skill: plan[i].skill } });
   };
   const switchSide = (i: number) => {
     digits.current = '';
-    update(i, { side: plan[i].side === 'H' ? 'A' : 'H', player: null });
+    // Canvi fet a aquest mateix toc: la qualificació es manté, el jugador no
+    update(i, { side: plan[i].side === 'H' ? 'A' : 'H', player: null, chosenFor: null });
   };
   const setSkill = (i: number, skill: Skill) => {
     digits.current = '';
-    update(i, { skill, player: null });
+    update(i, { skill, player: null, chosenFor: null });
   };
   const resetTouch = (i: number) => {
     digits.current = '';
-    update(i, { side: touches[i]?.detectedSide ?? null, skill: null, player: null, evaluation: null });
+    update(i, { side: touches[i]?.detectedSide ?? null, skill: null, player: null, evaluation: null, chosenFor: null });
   };
   const removeTouch = (i: number) => {
     cancelClipTimer();
@@ -247,6 +254,7 @@ export function RallyCoder(props: Props) {
   };
   const addTouch = () => {
     if (now == null) return;
+    cancelClipTimer();
     const tt = Math.round(now * 100) / 100;
     if (touches.some((x) => Math.abs(x.t - tt) < 0.05)) return;
     const list = [...touches, { t: tt }].sort((a, b) => a.t - b.t);
@@ -256,7 +264,7 @@ export function RallyCoder(props: Props) {
   };
 
   async function save() {
-    if (!editable || saving || !built) return;
+    if (!editable || saving || savingRef.current || blocked || !built) return;
     if (!built.ok) {
       const at = 'index' in built.error ? built.error.index : -1;
       if (at >= 0) goTo(at);
@@ -306,7 +314,7 @@ export function RallyCoder(props: Props) {
 
   // --- Teclat (té prioritat sobre les tecles de la revisió) -------------------
   keys.current = (e: KeyboardEvent) => {
-    if (saving) return true; // res fins que acabi el desament
+    if (saving || blocked) return true; // res fins que acabi el desament o la importació
     if (!editable) return false;
     const k = e.key;
     const i = focusIndex;
@@ -317,12 +325,12 @@ export function RallyCoder(props: Props) {
       const at = Date.now();
       digits.current = at - digitsAt.current < DIGIT_WAIT && digits.current.length < 2 ? digits.current + k : k;
       digitsAt.current = at;
-      update(i, { player: Number(digits.current) });
+      update(i, { player: Number(digits.current), chosenFor: { side: cur.side, skill: cur.skill } });
     } else if (k === 'Backspace') {
       // Sempre es consumeix: a la revisió descartaria la jugada
       if (!cur) return true;
       digits.current = digits.current.slice(0, -1);
-      update(i, { player: digits.current ? Number(digits.current) : null });
+      update(i, { player: digits.current ? Number(digits.current) : null, chosenFor: { side: cur.side, skill: cur.skill } });
     } else if (evaluation && cur) setEvaluation(i, evaluation);
     else if (e.shiftKey && (SKILLS as string[]).includes(k) && cur) setSkill(i, k as Skill);
     else if ((k === 'c' || k === 'C') && cur) switchSide(i);

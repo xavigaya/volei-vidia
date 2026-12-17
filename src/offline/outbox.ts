@@ -69,13 +69,20 @@ export function enqueueMany(list: NewOp[]): Promise<void> {
     if (!list.length) return;
     await load();
     const added = list.map((op) => ({ ...op, id: newId() }) as Op);
-    await kvSetStrict(KEY, added.reduce(enqueueOp, ops));
-    if (frozen) throw new Error('signing_out');
-    // Mentrestant la sincronització pot haver tret operacions ja enviades:
-    // s'afegeixen a la cua actual, no a la còpia d'abans
-    ops = added.reduce(enqueueOp, ops);
-    await save();
-    void flush();
+    const base = ops;
+    const written = added.reduce(enqueueOp, base);
+    await kvSetStrict(KEY, written);
+    // Ja és al disc: el lot queda acceptat encara que mentrestant hagi començat
+    // el tancament de sessió (pendingCount l'espera i el comptarà)
+    if (ops === base) {
+      ops = written;
+      emit();
+    } else {
+      // La sincronització ha tret operacions ja enviades: s'afegeix a la cua actual
+      ops = added.reduce(enqueueOp, ops);
+      await save();
+    }
+    if (!frozen) void flush();
   });
   batchLock = run.catch(() => undefined);
   return run;
@@ -183,6 +190,7 @@ export async function discardFailed() {
 // Nombre de canvis que encara no han arribat al servidor
 export async function pendingCount(): Promise<number> {
   await load();
+  await batchLock; // un lot que s'està desant també compta
   return ops.length;
 }
 

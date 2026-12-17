@@ -104,10 +104,22 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
     [persist],
   );
 
+  // La importació i el desament d'una jugada no poden coincidir
   async function onImport(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!file || codingSave.current || importingRef.current) return;
+    importingRef.current = true;
+    setImporting(true);
+    try {
+      await importFile(file);
+    } finally {
+      importingRef.current = false;
+      setImporting(false);
+    }
+  }
+
+  async function importFile(file: File) {
     setMsg({ ok: true, text: t('recognition.review.importing') });
     const res = importDetections(await file.text());
     if (!res.ok) {
@@ -174,6 +186,7 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
 
   const playRally = useCallback((w: WorkRally | null) => {
     if (!w || !player.current) return;
+    coderCancelClip.current?.();
     player.current.setRate(1);
     player.current.seek(w.start - PRE);
     stopAt.current = w.end + POST;
@@ -194,6 +207,8 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
   const [coderSaving, setCoderSaving] = useState(false);
   // Còpia immediata (els gestors no esperen el render següent)
   const codingSave = useRef(false);
+  const importingRef = useRef(false);
+  const [importing, setImporting] = useState(false);
   const onCoderSaving = useCallback((v: boolean) => {
     codingSave.current = v;
     setCoderSaving(v);
@@ -273,6 +288,8 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
 
   // Teclat (quan no s'escriu en un camp). El codificador de tocs té prioritat.
   const coderKeys = useRef<((e: KeyboardEvent) => boolean) | null>(null);
+  // Cancel·la la reproducció que el codificador té programada (ordres manuals del vídeo)
+  const coderCancelClip = useRef<(() => void) | null>(null);
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keyRef.current = (e: KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName;
@@ -297,8 +314,10 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
       else if ((k === 'i' || k === 'I') && canEdit) setBound('start');
       else if ((k === 'f' || k === 'F') && canEdit) setBound('end');
       else if ((k === 'a' || k === 'A') && canEdit) addRally();
-      else if (k === ',') player.current && now != null && player.current.seek(now - 2);
-      else if (k === '.') player.current && now != null && player.current.seek(now + 2);
+      else if ((k === ',' || k === '.') && player.current && now != null) {
+        coderCancelClip.current?.();
+        player.current.seek(k === ',' ? now - 2 : now + 2);
+      }
       else return false;
       return true;
     })();
@@ -338,7 +357,13 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
         {canEdit && (
           <label className="btn btn-sm">
             {det ? t('recognition.review.reimport') : t('recognition.review.import')}
-            <input type="file" accept="application/json,.json" hidden onChange={(e) => void onImport(e)} />
+            <input
+              type="file"
+              accept="application/json,.json"
+              hidden
+              disabled={coderSaving || importing}
+              onChange={(e) => void onImport(e)}
+            />
           </label>
         )}
         <label className="btn btn-sm">
@@ -477,6 +502,7 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                           className={`chip-btn rv-contact ${c.audio ? 'audio' : ''} ${now != null && Math.abs(now - c.t) < 0.25 ? 'on' : ''}`}
                           onClick={() => {
                             stopAt.current = null;
+                            coderCancelClip.current?.();
                             player.current?.seek(c.t - 1);
                             player.current?.play();
                           }}
@@ -500,6 +526,8 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                       drafts={drafts}
                       draftKey={`${det?.importedAt ?? ''}:${cur.key}`}
                       keys={coderKeys}
+                      cancelClip={coderCancelClip}
+                      blocked={importing}
                       onReady={setCoderReady}
                       onSaving={onCoderSaving}
                       onSaved={() => {

@@ -12,12 +12,15 @@ vi.mock('../lib/supabase', () => ({
 const disk = new Map<string, unknown>();
 // Fa fallar el proper desament estricte (p. ex. sense espai)
 let failNextStrict = false;
+// Si hi ha porta, el proper desament estricte espera que s'obri
+let strictGate: Promise<void> | null = null;
 vi.mock('./store', () => ({
   kvGet: async (k: string) => disk.get(k),
   kvSet: async (k: string, v: unknown) => {
     disk.set(k, v);
   },
   kvSetStrict: async (k: string, v: unknown) => {
+    if (strictGate) await strictGate;
     if (failNextStrict) {
       failNextStrict = false;
       throw new Error('quota');
@@ -139,5 +142,22 @@ describe('operacions en bloc', () => {
     await outbox.enqueueMany([op(1), op(2)]);
     expect(await outbox.pendingCount()).toBe(2);
     expect((disk.get('outbox') as unknown[]).length).toBe(2);
+  });
+
+  test('un lot ja escrit quan comença el tancament de sessió queda acceptat i compta', async () => {
+    const outbox = await freshOutbox();
+    let open!: () => void;
+    strictGate = new Promise((r) => (open = r));
+    const saving = outbox.enqueueMany([op(1), op(2)]);
+    await tick();
+    outbox.freezeOutbox(true);
+    const counting = outbox.pendingCount();
+    open();
+    strictGate = null;
+    await expect(saving).resolves.toBeUndefined();
+    expect(await counting).toBe(2);
+    expect(outbox.currentOps().length).toBe(2);
+    expect((disk.get('outbox') as unknown[]).length).toBe(2);
+    outbox.freezeOutbox(false);
   });
 });
