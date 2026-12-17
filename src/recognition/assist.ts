@@ -114,6 +114,19 @@ function closingPair(prev: SideSkill, last: SideSkill, winner: Side | null): [Ev
 // Dorsal desconegut durant la simulació: fora del rang dels dorsals vàlids (0-99)
 const UNKNOWN_PLAYER = -1;
 
+// Tria feta per a una altra acció (l'equip o el fonament han canviat)
+export function staleChoice(input: TouchInput | undefined, planned: { side: Side; skill: Skill }): boolean {
+  const f = input?.chosenFor;
+  return !!f && (f.side !== planned.side || f.skill !== planned.skill);
+}
+
+// Esborrany sense les tries que ja no valen: cal fer-ho abans de cada edició,
+// perquè una tria nova no torni vàlida l'altra (p. ex. el dorsal d'abans)
+export function withoutStale(input: TouchInput, planned: { side: Side; skill: Skill }): TouchInput {
+  if (!staleChoice(input, planned)) return input;
+  return { ...input, player: null, evaluation: null, chosenFor: null };
+}
+
 export function planRally(state: MatchState, ctx: SuggestContext, touches: TouchInput[], winner: Side | null = null): PlannedTouch[] {
   const out: PlannedTouch[] = [];
   const rally: Action[] = [];
@@ -138,7 +151,7 @@ export function planRally(state: MatchState, ctx: SuggestContext, touches: Touch
     // Qui acaba de tocar passa al final de la llista
     const candidates = [...ordered.filter((c) => c.player !== excluded), ...ordered.filter((c) => c.player === excluded)];
     // Tria feta per a una altra acció (equip o fonament canviats): es torna a demanar
-    const stale = !!input.chosenFor && (input.chosenFor.side !== side || input.chosenFor.skill !== skill);
+    const stale = staleChoice(input, { side, skill });
     const chosenPlayer = stale ? null : input.player ?? null;
     const chosenEvaluation = stale ? null : input.evaluation ?? null;
     const isServe = skill === 'S' && rally.length === 0;

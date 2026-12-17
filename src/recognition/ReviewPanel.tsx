@@ -309,7 +309,10 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
       else if (discard && canEdit) decide('rejected');
       else if (k === 'ArrowRight' || k === 'j' || k === 'J') next();
       else if (k === 'ArrowLeft' || k === 'k' || k === 'K') prev();
-      else if (k === ' ') player.current?.toggle();
+      else if (k === ' ') {
+        coderCancelClip.current?.();
+        player.current?.toggle();
+      }
       else if (k === 'p' || k === 'P') playRally(cur);
       else if ((k === 'i' || k === 'I') && canEdit) setBound('start');
       else if ((k === 'f' || k === 'F') && canEdit) setBound('end');

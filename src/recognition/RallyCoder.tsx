@@ -6,7 +6,7 @@ import { playerDisplayName } from '../lib/types';
 import { EVAL_KEY } from '../matches/Legend';
 import { engineErrorText } from '../matches/LiveScoring';
 import type { UseMatch } from '../matches/useMatch';
-import { buildRallyEvents, planRally, rallyReadiness, type BuildError, type PlannedTouch, type TouchInput } from './assist';
+import { buildRallyEvents, planRally, rallyReadiness, withoutStale, type BuildError, type PlannedTouch, type TouchInput } from './assist';
 import type { WorkRally } from './review';
 import type { UseRecognition } from './useRecognition';
 import { suggestContext } from './useSuggestion';
@@ -205,14 +205,18 @@ export function RallyCoder(props: Props) {
   };
 
   // --- Edició --------------------------------------------------------------
-  const update = (i: number, patch: Partial<TouchInput>) => setTouches((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  // Abans d'editar un toc se n'esborren les tries que ja no valen
+  const clean = (x: TouchInput, j: number) => (plan[j] ? withoutStale(x, plan[j]) : x);
+  const update = (i: number, patch: Partial<TouchInput>) =>
+    setTouches((list) => list.map((x, j) => (j === i ? { ...clean(x, j), ...patch } : x)));
   const setEvaluation = (i: number, ev: Evaluation) => {
     if (savingRef.current) return;
     digits.current = '';
     // Qualificar confirma el jugador proposat (ja no es recalcula)
-    const player = touches[i]?.player ?? plan[i]?.player ?? null;
+    // (el del pla, que ja no té en compte un dorsal triat per a una altra acció)
+    const player = plan[i]?.player ?? null;
     const chosenFor = { side: plan[i].side, skill: plan[i].skill };
-    const nextTouches = touches.map((x, j) => (j === i ? { ...x, evaluation: ev, player, chosenFor } : x));
+    const nextTouches = touches.map((x, j) => (j === i ? { ...clean(x, j), evaluation: ev, player, chosenFor } : x));
     setTouches(() => nextTouches);
     // El toc següent sense acabar es busca amb les propostes ja recalculades
     const nextPlan = state && ctx ? planRally(state, ctx, nextTouches, winner) : plan;

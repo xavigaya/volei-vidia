@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyEvent, initialState, type MatchState } from '../engine/match';
 import { newReceptionSystem } from './reception';
-import { buildRallyEvents, closingEvaluation, codedPoints, planRally, rallyReadiness } from './assist';
+import { buildRallyEvents, closingEvaluation, codedPoints, planRally, rallyReadiness, withoutStale } from './assist';
 import type { SuggestContext } from './suggest';
 
 // Mateixos equips que suggest.test.ts
@@ -88,6 +88,24 @@ describe('codificació assistida d\'una jugada', () => {
     const fixed = planRally(start('H'), ctx, [{ t: 1, side: 'H' }, { t: 2, evaluation: '/' }, third]);
     expect(fixed[2].side).toBe('H');
     expect(fixed[2]).toMatchObject({ player: null, evaluation: null });
+
+    // En tornar a editar el toc, cap de les tries antigues torna a valer
+    const cleaned = withoutStale(third, fixed[2]);
+    const onlyPlayer = planRally(start('H'), ctx, [
+      { t: 1, side: 'H' },
+      { t: 2, evaluation: '/' },
+      { ...cleaned, player: 9, chosenFor: { side: 'H', skill: fixed[2].skill } },
+    ]);
+    expect(onlyPlayer[2]).toMatchObject({ player: 9, proposed: { evaluation: true } });
+    expect(onlyPlayer[2].evaluation).not.toBe('=');
+    const onlyRating = planRally(start('H'), ctx, [
+      { t: 1, side: 'H' },
+      { t: 2, evaluation: '/' },
+      { ...cleaned, evaluation: '=', chosenFor: { side: 'H', skill: fixed[2].skill } },
+    ]);
+    expect(onlyRating[2].player).not.toBe(3);
+    // Una tria encara vàlida no es toca
+    expect(withoutStale(third, ok[2])).toBe(third);
   });
 
   it('sense jugadors triats, la seqüència de fonaments continua', () => {

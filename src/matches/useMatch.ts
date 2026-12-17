@@ -47,6 +47,16 @@ function eventToData(ev: MatchEventData): Record<string, unknown> {
 
 export type AppendResult = { ok: true; state: MatchState } | { ok: false; error: EngineError | Error };
 
+// Resum del partit que es desa a la fitxa (sets, parcials i estat)
+function matchSummary(s: MatchState) {
+  return {
+    home_sets: s.setsWon.H,
+    away_sets: s.setsWon.A,
+    set_scores: s.sets.map((x) => ({ h: x.home, a: x.away })),
+    status: s.phase === 'match_over' ? 'finished' : s.currentSet > 0 ? 'live' : 'scheduled',
+  };
+}
+
 export function useMatch(matchId: string) {
   const { user } = useAuth();
   const { isAdmin, canEdit } = useClub();
@@ -152,12 +162,7 @@ export function useMatch(matchId: string) {
   const syncSummary = useCallback(
     async (s: MatchState) => {
       if (!match) return;
-      const summary = {
-        home_sets: s.setsWon.H,
-        away_sets: s.setsWon.A,
-        set_scores: s.sets.map((x) => ({ h: x.home, a: x.away })),
-        status: s.phase === 'match_over' ? 'finished' : s.currentSet > 0 ? 'live' : 'scheduled',
-      };
+      const summary = matchSummary(s);
       setMatch((m) => (m ? ({ ...m, ...summary } as MatchWithTeams) : m));
       await enqueue({ kind: 'match_update', matchId: match.id, patch: summary });
     },
@@ -238,10 +243,12 @@ export function useMatch(matchId: string) {
           created_at: event.at!,
         } satisfies EventRowPayload,
       }));
+      // El resum del partit va al mateix lot: o tot o res, també si es tanca la sessió
+      const summary = matchSummary(batch.state);
       writes.current += 1;
       busy.current = true;
       try {
-        await enqueueMany(ops);
+        await enqueueMany([...ops, { kind: 'match_update', matchId: match.id, patch: summary }]);
       } catch (e) {
         return { ok: false, index: 0, error: e as Error };
       } finally {
@@ -249,10 +256,10 @@ export function useMatch(matchId: string) {
       }
       stateRef.current = batch.state;
       setEvents((list) => addEvents(list, batch.events));
-      void syncSummary(batch.state);
+      setMatch((m) => (m ? ({ ...m, ...summary } as MatchWithTeams) : m));
       return { ok: true, state: batch.state };
     },
-    [match, user, syncSummary],
+    [match, user],
   );
 
   const undo = useCallback(async () => {
