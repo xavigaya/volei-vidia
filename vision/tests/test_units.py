@@ -187,7 +187,7 @@ def test_above_net_marks_rallies_without_ball_over_the_net():
     assert segs[1].above_net == 0 and not segs[1].plausible
 
 
-def _detections_and_package(tmp_path, set_starts=None):
+def _detections_and_package(tmp_path, set_starts=None, acta=None):
     """Deteccions d'una anàlisi feta amb l'acta però sense saber on comença cada set."""
     from vidia_vision.ball import Candidate  # noqa: F401
 
@@ -215,7 +215,7 @@ def _detections_and_package(tmp_path, set_starts=None):
     pkg = {
         "format": "volei-vidia/analysis-package", "version": 1,
         "calibrations": [cal_json],
-        "rallies": {"1": [point(i) for i in range(3)]},
+        "rallies": acta if acta is not None else {"1": [point(i) for i in range(3)]},
     }
     f = tmp_path / "p.json"
     f.write_text(json.dumps(pkg))
@@ -242,6 +242,46 @@ def test_relink_with_set_starts_links_the_acta(tmp_path):
     # L'equip de cada contacte es calcula amb el costat de la càmera del set (local a prop)
     assert [c["side"] for c in out["contacts"][:2]] == ["H", "A"]
     assert out["ball"] == det["ball"] and out["contacts"] != det["contacts"]
+
+
+def test_with_set_starts_rallies_before_the_first_set_are_discarded(tmp_path):
+    from vidia_vision.pipeline import relink
+
+    # Primer set al segon 150: les tres jugades són escalfament i no compten (com abans)
+    det, pkg = _detections_and_package(tmp_path, set_starts={"1": 150})
+    out = relink(pkg, det, progress=lambda m: None)
+    assert out["rallies"] == []
+
+
+def test_rallies_discarded_by_the_acta_are_not_recovered(tmp_path):
+    from vidia_vision.pipeline import relink
+
+    # L'acta del set 1 no té cap punt: match_acta descarta les tres jugades
+    det, pkg = _detections_and_package(tmp_path, set_starts={"1": 10}, acta={"1": []})
+    out = relink(pkg, det, progress=lambda m: None)
+    assert out["rallies"] == []
+    assert out["acta"]["1"]["kept"] == 0
+
+
+def test_relink_contacts_outside_the_sets_use_the_camera_side(tmp_path):
+    from vidia_vision.pipeline import relink
+
+    # El primer set passa a començar al segon 30: el contacte del segon 20 ja no és de cap set
+    det, pkg = _detections_and_package(tmp_path, set_starts={"1": 30})
+    det["contacts"][0]["side"] = "H"
+    out = relink(pkg, det, progress=lambda m: None)
+    assert out["contacts"][0]["side"] == "near"
+    assert out["contacts"][1]["side"] == "far"
+
+
+def test_save_replaces_the_file_without_leaving_a_temporary_one(tmp_path):
+    from vidia_vision.pipeline import save
+
+    f = tmp_path / "v.deteccions.json"
+    f.write_text("{}")
+    save({"rallies": [1]}, str(f))
+    assert json.loads(f.read_text(encoding="utf-8")) == {"rallies": [1]}
+    assert [p.name for p in tmp_path.iterdir()] == ["v.deteccions.json"]
 
 
 def test_cli_relink_writes_the_new_file(tmp_path):

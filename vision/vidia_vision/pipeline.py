@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -172,12 +173,12 @@ def link_rallies(pkg: AnalysisPackage, contacts: list, whistles, path, cal_for, 
         return st, (en if en is not None or st is None else duration)
 
     report = match_acta(segs, pkg.rallies, bounds=bounds, analysed=analysed) if pkg.rallies else {}
-    if pkg.rallies and any(s.set is not None for s in segs):
+    if pkg.rallies and pkg.has_set_times:
         # Amb l'acta i els sets situats: les de fora dels sets (escalfament, pauses) no compten
         segs = [s for s in segs if s.set is not None and not s.dropped]
     else:
-        # Sense acta, o sense saber on és cada set: les que passen per sobre de la xarxa
-        segs = [s for s in segs if s.plausible]
+        # Sense acta, o sense saber on és cada set: es conserven totes, sense lligar
+        segs = [s for s in segs if not s.dropped]
     progress(f"Contactes: {len(contacts)} · jugades: {len(segs)}")
     if not pkg.rallies:
         progress("  (El paquet no porta l'acta: sense el nombre de punts, el servidor ni el guanyador de cada jugada.)")
@@ -230,11 +231,16 @@ def relink(pkg: AnalysisPackage, det: dict, progress: Callable[[str], None] = _p
     cal_for = CalLookup(pkg, int(video.get("width") or 1280), int(video.get("height") or 720))
     fields = {f for f in Contact.__dataclass_fields__}
     contacts = [Contact(**{k: v for k, v in c.items() if k in fields}) for c in det.get("contacts", [])]
-    # Equip de cada contacte amb el costat de la càmera de cada set (ara que se sap el set)
+    # Equip de cada contacte amb el costat de la càmera del seu set; fora dels sets, costat de la
+    # càmera, com fa l'anàlisi (contacts.attribute)
     for c in contacts:
+        if c.v is None:
+            continue
         set_no = pkg.set_at(c.t)
-        if c.v is not None and set_no:
+        if set_no:
             c.side = side_of_v(c.v, pkg.near_side(set_no, c.t))
+        else:
+            c.side = "near" if c.v < 9 else "far"
     path = [Candidate(float(b[0]), float(b[1]), float(b[2]), 0.0, float(b[3])) for b in det.get("ball", [])]
     whistles = [(float(a), float(b)) for a, b in (det.get("audio") or {}).get("whistles", [])]
     segs, report = link_rallies(pkg, contacts, whistles, path, cal_for, analysed, duration, progress)
@@ -290,4 +296,12 @@ def _draw_debug(writer, img: np.ndarray, cal: Calibration, cands, tracker: Track
 
 
 def save(result: dict, path: str) -> None:
-    Path(path).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    """Desa els resultats sense perdre el fitxer anterior si l'escriptura falla a mig camí:
+    s'escriu un fitxer temporal al mateix directori i després substitueix l'original."""
+    dest = Path(path)
+    tmp = dest.with_name(dest.name + ".tmp")
+    try:
+        tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
