@@ -1,6 +1,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from synth import H, W, calibration, calibration_json, camera
 from vidia_vision.audio import detect_onsets, detect_whistles
@@ -272,6 +273,41 @@ def test_relink_contacts_outside_the_sets_use_the_camera_side(tmp_path):
     out = relink(pkg, det, progress=lambda m: None)
     assert out["contacts"][0]["side"] == "near"
     assert out["contacts"][1]["side"] == "far"
+
+
+def test_without_acta_rallies_below_the_net_are_discarded(tmp_path):
+    from vidia_vision.pipeline import relink
+
+    # Una quarta candidata sense la pilota per sobre de la xarxa (moviment entre punts)
+    for starts in (None, {"1": 10}):
+        det, pkg = _detections_and_package(tmp_path, set_starts=starts, acta={})
+        det["contacts"] += [
+            {"t": 140.0, "x": 100.0, "y": 100.0, "score": 0.9, "audio": True, "visual": True, "track": 1, "side": "near", "u": 4.0, "v": 1.0},
+            {"t": 141.2, "x": 120.0, "y": 90.0, "score": 0.9, "audio": True, "visual": True, "track": 2, "side": "far", "u": 4.0, "v": 15.0},
+        ]
+        out = relink(pkg, det, progress=lambda m: None)
+        assert [r["start"] < 120 for r in out["rallies"]] == [True, True, True]
+
+
+def test_save_keeps_the_original_if_the_replacement_fails(tmp_path, monkeypatch):
+    import os
+
+    from vidia_vision import pipeline
+
+    f = tmp_path / "v.deteccions.json"
+    f.write_text('{"vell": 1}')
+    other = tmp_path / "v.deteccions.json.tmp"  # fitxer aliè amb un nom semblant
+    other.write_text("aliè")
+
+    def fail(*_):
+        raise OSError("disc ple")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError):
+        pipeline.save({"nou": 1}, str(f))
+    assert json.loads(f.read_text(encoding="utf-8")) == {"vell": 1}
+    assert other.read_text() == "aliè"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["v.deteccions.json", "v.deteccions.json.tmp"]
 
 
 def test_save_replaces_the_file_without_leaving_a_temporary_one(tmp_path):

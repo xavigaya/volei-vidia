@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -164,7 +165,10 @@ def link_rallies(pkg: AnalysisPackage, contacts: list, whistles, path, cal_for, 
     _above_net(segs, path, cal_for)
     implausible = [s for s in segs if not s.plausible]
     if implausible:
-        progress(f"  {len(implausible)} candidates sense la pilota per sobre de la xarxa (moviment entre punts)")
+        progress(
+            f"  {len(implausible)} candidates sense la pilota per sobre de la xarxa (moviment entre punts)"
+            + ("" if pkg.rallies else ": descartades")
+        )
     assign_sets(segs, pkg.set_at)
 
     # Final del vídeo: l'últim set acaba amb el vídeo
@@ -177,8 +181,8 @@ def link_rallies(pkg: AnalysisPackage, contacts: list, whistles, path, cal_for, 
         # Amb l'acta i els sets situats: les de fora dels sets (escalfament, pauses) no compten
         segs = [s for s in segs if s.set is not None and not s.dropped]
     else:
-        # Sense acta, o sense saber on és cada set: es conserven totes, sense lligar
-        segs = [s for s in segs if not s.dropped]
+        # Sense acta, o sense saber on és cada set: les que passen per sobre de la xarxa, sense lligar
+        segs = [s for s in segs if s.plausible and not s.dropped]
     progress(f"Contactes: {len(contacts)} · jugades: {len(segs)}")
     if not pkg.rallies:
         progress("  (El paquet no porta l'acta: sense el nombre de punts, el servidor ni el guanyador de cada jugada.)")
@@ -299,9 +303,12 @@ def save(result: dict, path: str) -> None:
     """Desa els resultats sense perdre el fitxer anterior si l'escriptura falla a mig camí:
     s'escriu un fitxer temporal al mateix directori i després substitueix l'original."""
     dest = Path(path)
-    tmp = dest.with_name(dest.name + ".tmp")
+    # Nom temporal únic: no trepitja cap fitxer existent ni una altra execució simultània
+    fd, name = tempfile.mkstemp(prefix=dest.name + ".", suffix=".tmp", dir=dest.parent)
+    tmp = Path(name)
     try:
-        tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(result, ensure_ascii=False, indent=1))
         os.replace(tmp, dest)
     finally:
         tmp.unlink(missing_ok=True)
