@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyReview, guessSkills, importDetections, reviewToJson, setAt, summarize, workList, type DetContact } from './review';
+import { codedOrderKept, emptyReview, guessSkills, importDetections, reviewToJson, setAt, summarize, workList, type DetContact } from './review';
 import type { Rally } from './scoresheet';
 
 const det = JSON.stringify({
@@ -71,3 +71,32 @@ describe('revisió de jugades', () => {
     expect(guessSkills([c(0, 'H'), c(1, 'A'), c(2, 'A'), c(3, 'A'), c(3.2, 'H'), c(4, 'H')], 'H')).toEqual(['S', 'R', 'E', 'A', 'B', 'D']);
   });
 });
+
+describe('jugades ja codificades', () => {
+  const r = importDetections(det);
+  if (!r.ok) throw new Error();
+  const d = r.detections;
+  // Jugada de 10 s (id 1) i de 40 s (id 0)
+  const one = () => 1;
+
+  it('recuperar una jugada descartada anterior a les codificades no es pot', () => {
+    const rejected = { rallies: { 1: { status: 'rejected' as const } }, added: [] };
+    const before = workList(d, rejected, acta); // la de 40 s és el punt 1, ja codificat
+    const after = workList(d, emptyReview(), acta);
+    expect(codedOrderKept(before, after, one)).toBe(false);
+  });
+
+  it('moure l\'inici d\'una jugada pendent abans de la codificada no es pot', () => {
+    const before = workList(d, emptyReview(), acta);
+    const moved = workList(d, { rallies: { 0: { status: 'pending', start: 5 } }, added: [] }, acta);
+    expect(codedOrderKept(before, moved, one)).toBe(false);
+  });
+
+  it('els canvis a les jugades posteriors sí que es poden fer', () => {
+    const before = workList(d, emptyReview(), acta);
+    const after = workList(d, { rallies: { 0: { status: 'rejected' } }, added: [] }, acta);
+    expect(codedOrderKept(before, after, one)).toBe(true);
+    expect(codedOrderKept(before, after, () => 0)).toBe(true);
+  });
+});
+

@@ -94,12 +94,14 @@ export function actionCode(a: Action): string {
 
 // Parelles d'accions complementàries: la segona descriu la mateixa jugada
 // des del punt de vista de l'altre equip i no suma un altre punt.
-//   S# ↔ R=   (ace / error de recepció)
+//   S# → R=   (ace / error de recepció)
 //   A# ↔ B=, D=   (atac guanyador / bloqueig fora o error de defensa)
 //   A/ ↔ B#   (atac bloquejat / punt de bloqueig)
+// L'error de recepció només va després del servei: a l'inrevés, el servei
+// directe que obre la jugada següent (S# després d'un R=) es confondria amb
+// la complementària i no sumaria el punt. Cap partit desat fa servir R= → S#.
 const COMPLEMENTS: Record<string, string[]> = {
   'S#': ['R='],
-  'R=': ['S#'],
   'A#': ['B=', 'D='],
   'B=': ['A#'],
   'D=': ['A#'],

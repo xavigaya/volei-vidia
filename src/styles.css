@@ -868,3 +868,35 @@ input.search { max-width: 260px; }
 .rv-item.rv-st-rejected .rv-mark { color: var(--danger); font-weight: 700; }
 .badge.rv-st-ok { background: color-mix(in srgb, var(--ok) 15%, var(--surface)); color: var(--ok); }
 .badge.rv-st-rejected { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); color: var(--danger); }
+/* Codificació dels tocs d'una jugada revisada */
+.rc { border-top: 1px solid var(--line); padding-top: 10px; }
+.rc-head, .rc-editor-head, .rc-editor-foot, .rc-foot { gap: 8px; align-items: center; }
+.rc-spacer { flex: 1; }
+.rc-strip { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.rc-step { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; min-height: 36px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.rc-step-n { font-size: 0.75rem; opacity: 0.7; }
+.rc-step.done { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); }
+.rc-step.todo { border-style: dashed; border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.rc-step.auto { border-style: dashed; border-color: color-mix(in srgb, var(--brand) 50%, var(--line)); }
+.rc-step.on { background: var(--brand); color: var(--brand-contrast); border-color: var(--brand); border-style: solid; }
+.rc-editor { border-left: 3px solid var(--brand); }
+.rc-players, .rc-evals { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rc-player { min-width: 48px; justify-content: center; }
+.rc-eval { flex-direction: column; align-items: center; min-width: 74px; max-width: 120px; padding: 4px 8px; line-height: 1.15; }
+.rc-eval-sym { font-size: 1.15rem; font-weight: 700; }
+.rc-eval-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.rc-key { font-size: 0.7rem; opacity: 0.6; font-family: inherit; }
+.rc-name { margin-left: 4px; }
+.rc .proposed { border-style: dashed; }
+.rc .chip-btn.on.proposed { background: color-mix(in srgb, var(--brand) 55%, var(--surface)); }
+.rc-conf-sure { background: color-mix(in srgb, var(--ok) 15%, var(--surface)); color: var(--ok); }
+.rc-conf-unknown { background: color-mix(in srgb, var(--danger) 10%, var(--surface)); color: var(--danger); }
+.rc-winner { gap: 4px; align-items: center; }
+.rc-impediment { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+@media (pointer: coarse) {
+  .rc-step, .rc-player, .rc-eval, .rc .btn-sm { min-height: 48px; }
+  .rc-key { display: none; }
+}
+@media (max-width: 720px) {
+  .rc-eval { min-width: calc(33% - 6px); }
+}

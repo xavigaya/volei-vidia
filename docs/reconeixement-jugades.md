@@ -1,6 +1,6 @@
 # Reconeixement de jugades a partir del vídeo — Document de disseny
 
-> Branca: `reconeixement-jugades` · Estat: **etapes 0.1, 0.2, 1.1 i 1.2 fetes; 1.4 en curs** (revisió de jugades feta; falta la codificació assistida de les accions) · Data: novembre 2026
+> Branca: `reconeixement-jugades` · Estat: **etapes 0.1, 0.2, 1.1 i 1.2 fetes; 1.4 en curs** (revisió de jugades i codificació assistida dels tocs fetes; falta l'assignació de jugadors per posició al vídeo, §6.4) · Data: novembre 2026
 
 ## 1. Objectiu
 
@@ -357,6 +357,20 @@ Apartat *Revisió de jugades* de la pestanya *Anàlisi assistida* (migració `00
 - Resum: detectades, confirmades, descartades, afegides, pendents, **encert** (confirmades / revisades) i **trobades** (confirmades / reals).
 - La revisió es desa sola i s'exporta en JSON (`volei-vidia/rally-review`): és la referència per mesurar i ajustar l'eina.
 
+**Codificació dels tocs (etapa 1.4, segona part, `src/recognition/assist.ts` i `RallyCoder.tsx`):**
+
+- A sota de la jugada actual hi ha una tira amb tots els tocs (un per contacte detectat) i un editor per al toc actiu. Per a cada toc es proposen l'equip, el fonament i el jugador amb la lògica de joc de la fase 0 (`suggestNext`), a partir de l'estat del partit a l'inici de la jugada i dels tocs anteriors. Un contacte de l'altre equip menys de 0,35 s després d'un atac es proposa com a bloqueig.
+- Fiabilitat del jugador proposat: *segur* (el servidor, per la rotació), *proposta* (segons el sistema de joc i de recepció) o *sense proposta* (sense sistema de joc no se'n proposa cap). Qui acaba de tocar no es proposa per al toc següent del seu equip (tret del bloqueig). Sempre es poden triar tots els jugadors al camp.
+- L'analista només confirma o canvia el jugador i posa la qualificació, que passa al toc següent sense acabar. La qualificació dels últims tocs es proposa amb el guanyador de l'acta: `#`/`=` per a l'últim toc, i les parelles coherents `A/`+`B#` i `A#`+`B=`/`D=`. Les propostes es veuen amb la vora discontínua.
+- Vídeo: en canviar de toc es reprodueix el contacte (0,8 s abans i 0,4 s després) a la velocitat triada (0,5×, 0,75× o 1×); es pot desactivar.
+- Es poden eliminar contactes falsos i afegir-ne al moment actual del vídeo. Cada canvi recalcula les propostes dels tocs següents. L'esborrany de cada jugada (tocs, guanyador triat i toc actiu) es conserva en navegar entre jugades durant la sessió.
+- El jugador i la qualificació triats queden lligats a l'equip i al fonament que tenia el toc. Si una correcció en un toc anterior els canvia (p. ex. una recepció que passa a ser `/`), la tria ja no val i el toc torna a quedar pendent. Qualificar un toc confirma el jugador proposat.
+- Després de l'última qualificació que faltava, el focus passa als tocs posteriors amb qualificació proposada (es reprodueixen) abans de desar. A la tira es distingeixen els tocs incomplets, els complets amb propostes i els revisats.
+- En desar, els tocs es validen amb el motor del partit (servidor, jugadors al camp, doble toc, tocs després de tancar la jugada tret de la complementària), es comparen amb el guanyador de l'acta i es comprova que la jugada suma exactament un punt; si cap toc decideix el punt, s'afegeix el punt del guanyador. El desament té tres fases: (1) totes les accions es validen amb el motor (`prepareBatch`); (2) s'afegeixen a la cua local del dispositiu amb una escriptura que informa si ha fallat (`enqueueMany` amb `kvSetStrict`; si falla, la cua no canvia, el marcador tampoc i l'esborrany es conserva per tornar-ho a provar sense duplicats; només si mentrestant la sincronització ha tret operacions de la cua es torna a escriure). Un lot que ja és al disc queda acceptat encara que comenci el tancament de sessió, que l'espera i el compta com a canvi pendent; (3) la cua les envia al servidor quan hi ha connexió, com qualsevol altra acció. «Desada» vol dir completada la fase 2. Mentre es desa no es pot modificar la jugada ni la revisió, ni importar deteccions (i a l'inrevés), i els esdeveniments s'incorporen a la llista sense repetir cap número encara que una recàrrega ja els hagi portat. Les accions van a `match_events` com les manuals, amb l'instant de vídeo de cada contacte, i la jugada queda confirmada. Si hi ha un impediment, s'indica el toc i s'hi pot anar.
+- Les jugades es codifiquen en ordre: només es pot codificar la jugada que correspon al punt següent del partit (cal l'alineació del set al Marcador). Qualsevol canvi a la revisió (descartar, recuperar, afegir, moure l'inici o recuperar els límits) es rebutja si canvia quines són, o en quin ordre, les jugades ja codificades de cada set (`codedOrderKept`). Mentre es desa una jugada, la navegació queda bloquejada.
+- Teclat: ↑/↓ toc · xifres = dorsal (Retrocés esborra) · `# + ! - / =` o `Q W E R T Y` qualificació · Maj+lletra fonament · C equip · V torna a veure · Esc recupera la proposta · Supr no és un toc · N afegeix un toc · Retorn desa · Maj+Supr descarta la jugada. AltGr funciona per escriure `#`.
+- En pantalles tàctils, els botons fan 48 px d'alçada.
+
 ### 8.4 Cua de revisió
 
 - Llista de jugades amb les propostes de cada una; el vídeo salta a cada contacte.
@@ -412,3 +426,4 @@ Cada etapa es fusiona a `main` només quan està provada i no afecta el funciona
 | Sistema operatiu de l'ordinador amb la GPU | Windows 11 | L'eina local i el seu instal·lador s'orienten a Windows 11 (§4, §12) |
 | Es grava sempre des del mateix costat? | Depèn del pavelló | Calibració obligatòria a cada partit i dades d'entrenament dels dos costats (§3.1c, §12) |
 | Llançar l'eina des de l'app d'escriptori o a part? | El que sigui més efectiu | Botó a l'app d'escriptori que la llança i importa les propostes; ús manual com a alternativa (§4) |
+| Un error de recepció (`R=`) seguit d'un ace (`S#`) és la complementària o la jugada següent? | La jugada següent (revisió del PR #19) | El motor només accepta la complementària en l'ordre `S#` → `R=`. Cap partit desat feia servir l'ordre invers (comprovat a la base de dades el 2026-12-17); els altres parells inversos (`B#` → `A/`, `B=`/`D=` → `A#`) no són ambigus i es mantenen |

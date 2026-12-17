@@ -1047,6 +1047,7 @@
       "openLocal": "Abre el vídeo local",
       "export": "Exporta la revisión (JSON)",
       "replace": "Ya hay una revisión hecha. Si importas unas detecciones nuevas, se perderá. ¿Quieres continuar?",
+      "replaceCoded": "Ya hay puntos codificados a partir de estas jugadas. El marcador se conserva, pero la correspondencia de las jugadas nuevas con los puntos puede cambiar. ¿Quieres sustituir las detecciones?",
       "importErrors": {
         "json": "El archivo no es un JSON válido.",
         "format": "El archivo no es de detecciones de vidia-vision.",
@@ -1098,7 +1099,54 @@
       "ball": "balón",
       "keys": "Teclado: Intro confirma · Supr descarta · ←/→ jugada anterior/siguiente · P reproduce · Espacio pausa · I/F inicio/final aquí · A añade · ,/. ±2 s",
       "allSets": "Todos los sets",
-      "onlyPending": "Solo pendientes"
+      "onlyPending": "Solo pendientes",
+      "codedLocked": "Esta jugada (o las de alrededor) ya está codificada en el partido: no se puede descartar, mover ni añadir ninguna antes."
+    },
+    "coder": {
+      "title": "Toques de la jugada",
+      "progress": "{{done}} de {{total}} toques completos",
+      "readOnly": "Solo lectura",
+      "touch": "Toque {{n}}",
+      "touchOf": "Toque {{n}} de {{total}}",
+      "switchSide": "Cambiar de equipo",
+      "skill": "Fundamento",
+      "player": "Jugador",
+      "quality": "Calificación",
+      "pickPlayer": "Elige el jugador (o escribe su dorsal)",
+      "confidence": {
+        "sure": "Seguro",
+        "likely": "Propuesta",
+        "unknown": "Sin propuesta"
+      },
+      "replay": "Volver a ver el toque",
+      "resetTouch": "Recuperar la propuesta",
+      "removeTouch": "No es un toque",
+      "addTouch": "Añadir un toque aquí",
+      "winner": "Gana el punto:",
+      "autoplay": "Reproducir cada toque",
+      "speed": "Velocidad",
+      "save": "Guardar la jugada y continuar",
+      "goThere": "Ir",
+      "noContacts": "La herramienta no ha encontrado ningún contacto en esta jugada: añade sus toques en el momento del vídeo.",
+      "keys": "Teclado: ↑/↓ toque · cifras = dorsal (Retroceso borra) · # + ! - / = o Q W E R T Y calificación y toque siguiente · Mayús+letra fundamento · C equipo · V volver a ver · Esc recupera la propuesta · Supr no es un toque · N añade un toque · Intro guarda · ←/→ jugada · P reproduce la jugada · Mayús+Supr descarta la jugada",
+      "state": {
+        "coded": "Esta jugada ya está codificada en el partido.",
+        "earlier": "Para codificar sus toques, primero hay que codificar las jugadas anteriores de este set (en orden).",
+        "lineup": "Para codificar sus toques, primero introduce la alineación del set en el Marcador.",
+        "open": "Hay una jugada a medio codificar en el Marcador: termínala o deshazla antes de continuar aquí.",
+        "setOver": "Según el partido codificado, este set ya ha terminado: esta jugada sobra o hay una de más antes.",
+        "noset": "Esta jugada no tiene set asignado: no se puede codificar."
+      },
+      "errors": {
+        "empty": "La jugada no tiene ningún toque.",
+        "incomplete": "Falta el jugador o la calificación del toque {{n}}.",
+        "doubleTouch": "Toque {{n}}: el mismo jugador no puede hacer dos toques seguidos.",
+        "afterPoint": "Toque {{n}}: la jugada ya había terminado con el toque anterior. Revisa su calificación o elimina este toque.",
+        "noWinner": "Indica qué equipo gana el punto.",
+        "mismatch": "Con estos toques gana el punto {{coded}}, pero en el acta lo gana {{expected}}. Revisa la calificación de los últimos toques.",
+        "points": "Esta jugada no suma exactamente un punto al ganador. Revisa la calificación de los últimos toques.",
+        "saveFailed": "No se ha podido guardar ({{error}}). Las correcciones se conservan: vuelve a intentarlo."
+      }
     }
   }
 }

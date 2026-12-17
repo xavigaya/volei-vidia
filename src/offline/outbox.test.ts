@@ -10,9 +10,21 @@ vi.mock('../lib/supabase', () => ({
 }));
 
 const disk = new Map<string, unknown>();
+// Fa fallar el proper desament estricte (p. ex. sense espai)
+let failNextStrict = false;
+// Si hi ha porta, el proper desament estricte espera que s'obri
+let strictGate: Promise<void> | null = null;
 vi.mock('./store', () => ({
   kvGet: async (k: string) => disk.get(k),
   kvSet: async (k: string, v: unknown) => {
+    disk.set(k, v);
+  },
+  kvSetStrict: async (k: string, v: unknown) => {
+    if (strictGate) await strictGate;
+    if (failNextStrict) {
+      failNextStrict = false;
+      throw new Error('quota');
+    }
     disk.set(k, v);
   },
   isNetworkError: () => false,
@@ -103,5 +115,49 @@ describe('enviament de la cua', () => {
     outbox.freezeOutbox(false);
     await outbox.enqueue(op(1));
     expect(await outbox.pendingCount()).toBe(1);
+  });
+});
+
+describe('operacions en bloc', () => {
+  test('enqueueMany desa totes les operacions d’una sola vegada', async () => {
+    const outbox = await freshOutbox();
+    await outbox.enqueueMany([op(1), op(2), op(3)]);
+    expect(await outbox.pendingCount()).toBe(3);
+    expect((disk.get('outbox') as unknown[]).length).toBe(3);
+  });
+
+  test('mentre es tanca la sessió no se n’afegeix cap', async () => {
+    const outbox = await freshOutbox();
+    outbox.freezeOutbox(true);
+    await expect(outbox.enqueueMany([op(1), op(2)])).rejects.toThrow('signing_out');
+    expect(disk.get('outbox')).toBeUndefined();
+    outbox.freezeOutbox(false);
+  });
+
+  test('si no es pot desar, la cua no canvia i es pot tornar a provar sense duplicats', async () => {
+    const outbox = await freshOutbox();
+    failNextStrict = true;
+    await expect(outbox.enqueueMany([op(1), op(2)])).rejects.toThrow('quota');
+    expect(await outbox.pendingCount()).toBe(0);
+    await outbox.enqueueMany([op(1), op(2)]);
+    expect(await outbox.pendingCount()).toBe(2);
+    expect((disk.get('outbox') as unknown[]).length).toBe(2);
+  });
+
+  test('un lot ja escrit quan comença el tancament de sessió queda acceptat i compta', async () => {
+    const outbox = await freshOutbox();
+    let open!: () => void;
+    strictGate = new Promise((r) => (open = r));
+    const saving = outbox.enqueueMany([op(1), op(2)]);
+    await tick();
+    outbox.freezeOutbox(true);
+    const counting = outbox.pendingCount();
+    open();
+    strictGate = null;
+    await expect(saving).resolves.toBeUndefined();
+    expect(await counting).toBe(2);
+    expect(outbox.currentOps().length).toBe(2);
+    expect((disk.get('outbox') as unknown[]).length).toBe(2);
+    outbox.freezeOutbox(false);
   });
 });

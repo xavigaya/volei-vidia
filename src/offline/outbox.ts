@@ -1,6 +1,6 @@
 // Cua persistent de canvis pendents i sincronització amb el servidor
 import { supabase } from '../lib/supabase';
-import { kvGet, kvSet, isNetworkError } from './store';
+import { kvGet, kvSet, kvSetStrict, isNetworkError } from './store';
 import { enqueueOp, type NewOp, type Op } from './queue';
 
 const KEY = 'outbox';
@@ -57,6 +57,35 @@ export async function enqueue(op: NewOp): Promise<void> {
   ops = enqueueOp(ops, { ...op, id: newId() } as Op);
   await save();
   void flush();
+}
+
+// Diverses operacions com una unitat (p. ex. una jugada sencera): es desen
+// totes d'una sola vegada o cap. Si no es poden desar al dispositiu, la cua
+// no canvia i la promesa es rebutja (es pot tornar a provar sense duplicats).
+let batchLock: Promise<void> = Promise.resolve();
+export function enqueueMany(list: NewOp[]): Promise<void> {
+  const run = batchLock.then(async () => {
+    if (frozen) throw new Error('signing_out');
+    if (!list.length) return;
+    await load();
+    const added = list.map((op) => ({ ...op, id: newId() }) as Op);
+    const base = ops;
+    const written = added.reduce(enqueueOp, base);
+    await kvSetStrict(KEY, written);
+    // Ja és al disc: el lot queda acceptat encara que mentrestant hagi començat
+    // el tancament de sessió (pendingCount l'espera i el comptarà)
+    if (ops === base) {
+      ops = written;
+      emit();
+    } else {
+      // La sincronització ha tret operacions ja enviades: s'afegeix a la cua actual
+      ops = added.reduce(enqueueOp, ops);
+      await save();
+    }
+    if (!frozen) void flush();
+  });
+  batchLock = run.catch(() => undefined);
+  return run;
 }
 
 async function send(op: Op): Promise<{ message: string; code?: string } | null> {
@@ -161,6 +190,7 @@ export async function discardFailed() {
 // Nombre de canvis que encara no han arribat al servidor
 export async function pendingCount(): Promise<number> {
   await load();
+  await batchLock; // un lot que s'està desant també compta
   return ops.length;
 }
 

@@ -9,6 +9,7 @@ import { formatTime } from '../video/youtube';
 import { jsonBlob, slug } from './exchange';
 import { rallySequence, type Rally } from './scoresheet';
 import {
+  codedOrderKept,
   emptyReview,
   guessSkills,
   importDetections,
@@ -21,6 +22,9 @@ import {
   type WorkRally,
 } from './review';
 import type { UseRecognition } from './useRecognition';
+import { RallyCoder } from './RallyCoder';
+import { codedPoints } from './assist';
+import type { Draft } from './RallyCoder';
 
 interface Props {
   m: UseMatch;
@@ -74,12 +78,21 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
     setSaving(error ? 'error' : 'idle');
     if (error) setMsg({ ok: false, text: error.message });
   }, [match.id]);
-  const changeReview = (f: (rv: ReviewState) => ReviewState) => {
-    if (!canEdit) return;
-    setReview((prev) => f(structuredClone(prev)));
+  // Retorna si s'ha aplicat el canvi
+  const changeReview = (f: (rv: ReviewState) => ReviewState): boolean => {
+    if (!canEdit || codingSave.current) return false;
+    const nextReview = f(structuredClone(review));
+    // Les jugades ja codificades al partit no es poden canviar d'ordre ni treure
+    const coded = (set: number) => codedPoints(m.state, set);
+    if (!codedOrderKept(list, workList(det, nextReview, acta), coded)) {
+      setMsg({ ok: false, text: t('recognition.review.codedLocked') });
+      return false;
+    }
+    setReview(nextReview);
     setSaving('pending');
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => void persist(), 800);
+    return true;
   };
   useEffect(
     () => () => {
@@ -91,10 +104,22 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
     [persist],
   );
 
+  // La importació i el desament d'una jugada no poden coincidir
   async function onImport(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!file || codingSave.current || importingRef.current) return;
+    importingRef.current = true;
+    setImporting(true);
+    try {
+      await importFile(file);
+    } finally {
+      importingRef.current = false;
+      setImporting(false);
+    }
+  }
+
+  async function importFile(file: File) {
     setMsg({ ok: true, text: t('recognition.review.importing') });
     const res = importDetections(await file.text());
     if (!res.ok) {
@@ -102,7 +127,10 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
       return;
     }
     const hasReview = Object.keys(review.rallies).length > 0 || review.added.length > 0;
-    if (det && hasReview && !window.confirm(t('recognition.review.replace'))) return;
+    // Amb punts ja codificats, la relació entre les jugades noves i el marcador pot canviar
+    const anyCoded = list.some((w) => w.set != null && codedPoints(m.state, w.set) > 0);
+    if (det && anyCoded && !window.confirm(t('recognition.review.replaceCoded'))) return;
+    if (det && hasReview && !anyCoded && !window.confirm(t('recognition.review.replace'))) return;
     const fresh = emptyReview();
     const { error } = await supabase
       .from('vision_reviews')
@@ -158,10 +186,35 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
 
   const playRally = useCallback((w: WorkRally | null) => {
     if (!w || !player.current) return;
+    coderCancelClip.current?.();
+    player.current.setRate(1);
     player.current.seek(w.start - PRE);
     stopAt.current = w.end + POST;
     player.current.play();
   }, []);
+  // Tros curt del vídeo (un contacte), a la velocitat triada
+  const playClip = useCallback((from: number, to: number, rate: number) => {
+    if (!player.current) return;
+    player.current.setRate(rate);
+    player.current.seek(Math.max(0, from));
+    stopAt.current = to;
+    player.current.play();
+  }, []);
+
+  // Codificació dels tocs: esborranys de la sessió i si el codificador és actiu
+  const drafts = useRef(new Map<string, Draft>());
+  const [coderReady, setCoderReady] = useState(false);
+  const [coderSaving, setCoderSaving] = useState(false);
+  // Còpia immediata (els gestors no esperen el render següent)
+  const codingSave = useRef(false);
+  const importingRef = useRef(false);
+  const [importing, setImporting] = useState(false);
+  const onCoderSaving = useCallback((v: boolean) => {
+    codingSave.current = v;
+    setCoderSaving(v);
+  }, []);
+  // Jugades que ja tenen accions al partit: no es poden descartar ni moure
+  const isCoded = (w: WorkRally) => w.set != null && w.index != null && w.index < codedPoints(m.state, w.set);
 
   // En canviar de jugada, el vídeo hi salta
   const lastKey = useRef<string | null>(null);
@@ -177,25 +230,26 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
   }, [cur]);
 
   // --- Accions de revisió ----------------------------------------------------
-  const setStatus = (w: WorkRally, status: 'ok' | 'rejected' | 'pending') => {
+  const setStatus = (w: WorkRally, status: 'ok' | 'rejected' | 'pending'): boolean => {
     if (w.detected) {
       const id = w.detected.id;
-      changeReview((rv) => {
+      return changeReview((rv) => {
         rv.rallies[id] = { ...(rv.rallies[id] ?? {}), status };
         return rv;
       });
-    } else if (status === 'rejected') {
-      const id = w.key.slice(1);
-      changeReview((rv) => ({ ...rv, added: rv.added.filter((a) => a.id !== id) }));
     }
+    if (status === 'rejected') {
+      const id = w.key.slice(1);
+      return changeReview((rv) => ({ ...rv, added: rv.added.filter((a) => a.id !== id) }));
+    }
+    return true;
   };
   const next = () => setCurrent((i) => Math.min(i + 1, Math.max(visible.length - 1, 0)));
   const prev = () => setCurrent((i) => Math.max(i - 1, 0));
   const decide = (status: 'ok' | 'rejected') => {
     if (!cur) return;
-    setStatus(cur, status);
     // Amb el filtre de pendents, la jugada desapareix de la llista: no cal avançar
-    if (!onlyPending) next();
+    if (setStatus(cur, status) && !onlyPending) next();
   };
   const setBound = (which: 'start' | 'end') => {
     if (!cur || now == null) return;
@@ -228,28 +282,45 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
     const start = Math.round(now * 10) / 10;
     const id = Math.random().toString(36).slice(2, 9);
     const set = setFilter === 'all' ? setAt(list, start) : setFilter;
-    changeReview((rv) => ({ ...rv, added: [...rv.added, { id, set, start, end: start + 6 }] }));
-    setMsg({ ok: true, text: t('recognition.review.addedHelp') });
+    const added = changeReview((rv) => ({ ...rv, added: [...rv.added, { id, set, start, end: start + 6 }] }));
+    if (added) setMsg({ ok: true, text: t('recognition.review.addedHelp') });
   };
 
-  // Teclat (quan no s'escriu en un camp)
+  // Teclat (quan no s'escriu en un camp). El codificador de tocs té prioritat.
+  const coderKeys = useRef<((e: KeyboardEvent) => boolean) | null>(null);
+  // Cancel·la la reproducció que el codificador té programada (ordres manuals del vídeo)
+  const coderCancelClip = useRef<(() => void) | null>(null);
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keyRef.current = (e: KeyboardEvent) => {
     const tag = (e.target as HTMLElement).tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey) return;
+    // AltGr (Ctrl+Alt a Windows) serveix per escriure símbols com «#»
+    const altGr = e.getModifierState?.('AltGraph');
+    if ((e.ctrlKey || e.altKey) && !altGr) return;
+    if (coderSaving || coderKeys.current?.(e)) {
+      e.preventDefault();
+      return;
+    }
     const k = e.key;
+    // Amb el codificador actiu, descartar la jugada demana Maj+Supr
+    const discard = coderReady ? k === 'Delete' && e.shiftKey : k === 'Delete' || k === 'Backspace' || k === 'x' || k === 'X';
     const handled = (() => {
-      if (k === 'Enter' && canEdit) decide('ok');
-      else if ((k === 'Delete' || k === 'Backspace' || k === 'x' || k === 'X') && canEdit) decide('rejected');
+      if (k === 'Enter' && canEdit && !coderReady) decide('ok');
+      else if (discard && canEdit) decide('rejected');
       else if (k === 'ArrowRight' || k === 'j' || k === 'J') next();
       else if (k === 'ArrowLeft' || k === 'k' || k === 'K') prev();
-      else if (k === ' ') player.current?.toggle();
+      else if (k === ' ') {
+        coderCancelClip.current?.();
+        player.current?.toggle();
+      }
       else if (k === 'p' || k === 'P') playRally(cur);
       else if ((k === 'i' || k === 'I') && canEdit) setBound('start');
       else if ((k === 'f' || k === 'F') && canEdit) setBound('end');
       else if ((k === 'a' || k === 'A') && canEdit) addRally();
-      else if (k === ',') player.current && now != null && player.current.seek(now - 2);
-      else if (k === '.') player.current && now != null && player.current.seek(now + 2);
+      else if ((k === ',' || k === '.') && player.current && now != null) {
+        coderCancelClip.current?.();
+        player.current.seek(k === ',' ? now - 2 : now + 2);
+      }
       else return false;
       return true;
     })();
@@ -289,7 +360,13 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
         {canEdit && (
           <label className="btn btn-sm">
             {det ? t('recognition.review.reimport') : t('recognition.review.import')}
-            <input type="file" accept="application/json,.json" hidden onChange={(e) => void onImport(e)} />
+            <input
+              type="file"
+              accept="application/json,.json"
+              hidden
+              disabled={coderSaving || importing}
+              onChange={(e) => void onImport(e)}
+            />
           </label>
         )}
         <label className="btn btn-sm">
@@ -374,7 +451,7 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                     </div>
                   )}
                   <div className="row wrap rv-buttons">
-                    <button className="btn btn-sm" onClick={prev} title="←">
+                    <button className="btn btn-sm" onClick={prev} disabled={coderSaving} title="←">
                       ◀
                     </button>
                     <button className="btn btn-sm" onClick={() => playRally(cur)} title="P">
@@ -382,10 +459,17 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                     </button>
                     {canEdit && (
                       <>
-                        <button className="btn btn-sm btn-primary" onClick={() => decide('ok')} title="Retorn">
-                          ✓ {t('recognition.review.confirm')}
-                        </button>
-                        <button className="btn btn-sm btn-danger" onClick={() => decide('rejected')} title="Supr">
+                        {!coderReady && (
+                          <button className="btn btn-sm btn-primary" onClick={() => decide('ok')} title="Retorn">
+                            ✓ {t('recognition.review.confirm')}
+                          </button>
+                        )}
+                        <button
+                          className="btn btn-sm btn-danger"
+                          disabled={isCoded(cur)}
+                          onClick={() => decide('rejected')}
+                          title={coderReady ? 'Maj+Supr' : 'Supr'}
+                        >
                           ✗ {cur.detected ? t('recognition.review.reject') : t('recognition.review.remove')}
                         </button>
                         {cur.status !== 'pending' && cur.detected && (
@@ -409,11 +493,11 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                         </button>
                       </>
                     )}
-                    <button className="btn btn-sm" onClick={next} title="→">
+                    <button className="btn btn-sm" onClick={next} disabled={coderSaving} title="→">
                       ▶▶
                     </button>
                   </div>
-                  {cur.detected && cur.detected.contacts.length > 0 && (
+                  {!coderReady && cur.detected && cur.detected.contacts.length > 0 && (
                     <div className="rv-contacts">
                       {cur.detected.contacts.map((c, i) => (
                         <button
@@ -421,6 +505,7 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                           className={`chip-btn rv-contact ${c.audio ? 'audio' : ''} ${now != null && Math.abs(now - c.t) < 0.25 ? 'on' : ''}`}
                           onClick={() => {
                             stopAt.current = null;
+                            coderCancelClip.current?.();
                             player.current?.seek(c.t - 1);
                             player.current?.play();
                           }}
@@ -433,14 +518,37 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                       ))}
                     </div>
                   )}
-                  <p className="small muted">{t('recognition.review.keys')}</p>
+                  {cur.status !== 'rejected' && (
+                    <RallyCoder
+                      m={m}
+                      r={r}
+                      rally={cur}
+                      canEdit={canEdit}
+                      now={now}
+                      playClip={playClip}
+                      drafts={drafts}
+                      draftKey={`${det?.importedAt ?? ''}:${cur.key}`}
+                      keys={coderKeys}
+                      cancelClip={coderCancelClip}
+                      blocked={importing}
+                      onReady={setCoderReady}
+                      onSaving={onCoderSaving}
+                      onSaved={() => {
+                        // Avança una sola vegada, a la jugada que ve després de la desada
+                        const at = visible.findIndex((w) => w.key === cur.key);
+                        setStatus(cur, 'ok');
+                        if (!onlyPending && at >= 0) setCurrent(Math.min(at + 1, visible.length - 1));
+                      }}
+                    />
+                  )}
+                  {!coderReady && <p className="small muted">{t('recognition.review.keys')}</p>}
                 </div>
               )}
             </div>
 
             <div className="stack-sm rv-list-col">
               <div className="row wrap">
-                <select value={setFilter} onChange={(e) => { setSetFilter(e.target.value === 'all' ? 'all' : Number(e.target.value)); setCurrent(0); }}>
+                <select value={setFilter} disabled={coderSaving} onChange={(e) => { setSetFilter(e.target.value === 'all' ? 'all' : Number(e.target.value)); setCurrent(0); }}>
                   <option value="all">{t('recognition.review.allSets')}</option>
                   {sets.map((s) => (
                     <option key={s} value={s}>
@@ -450,14 +558,14 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                   ))}
                 </select>
                 <label className="check small">
-                  <input type="checkbox" checked={onlyPending} onChange={(e) => { setOnlyPending(e.target.checked); setCurrent(0); }} />
+                  <input type="checkbox" checked={onlyPending} disabled={coderSaving} onChange={(e) => { setOnlyPending(e.target.checked); setCurrent(0); }} />
                   {t('recognition.review.onlyPending')}
                 </label>
               </div>
               <ol className="rv-list">
                 {visible.map((w, i) => (
                   <li key={w.key}>
-                    <button className={`rv-item rv-st-${w.status} ${cur?.key === w.key ? 'on' : ''}`} onClick={() => setCurrent(i)}>
+                    <button className={`rv-item rv-st-${w.status} ${cur?.key === w.key ? 'on' : ''}`} disabled={coderSaving} onClick={() => setCurrent(i)}>
                       <span className="rv-mark">{w.status === 'ok' ? '✓' : w.status === 'rejected' ? '✗' : '·'}</span>
                       <span className="mono small">{formatTime(w.start)}</span>
                       <span className="small">

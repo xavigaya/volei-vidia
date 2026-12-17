@@ -1,11 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Side } from '../engine/match';
+import type { MatchState, Side } from '../engine/match';
 import type { UseMatch } from '../matches/useMatch';
 import { suggestNext, type SuggestContext, type Suggestion } from './suggest';
 import { codedWinners, firstDivergence, rallySequence, type Rally, type RallySequence } from './scoresheet';
-import { useRecognition } from './useRecognition';
+import { useRecognition, type UseRecognition } from './useRecognition';
 
 const KEY = 'svidia.suggest';
+
+// Context dels suggeriments per al set en curs: sistema de joc i de recepció de cada equip
+export function suggestContext(
+  state: MatchState,
+  systems: UseRecognition['setSystemsList'],
+  receptionFor: UseRecognition['receptionFor'],
+): SuggestContext | null {
+  if (state.currentSet === 0) return null;
+  const build = (side: Side) => {
+    const row = systems.find((x) => x.side === side && x.set === state.currentSet);
+    const system = row?.current ?? null;
+    const hasLibero = state.teams[side].liberos.length > 0;
+    return { system, reception: system ? receptionFor(side, system.code, hasLibero) : null };
+  };
+  return { H: build('H'), A: build('A') };
+}
 
 function readEnabled(): boolean {
   try {
@@ -38,16 +54,10 @@ export function useSuggestion(m: UseMatch, active: boolean) {
   }, [active, reload]);
 
   const state = m.state;
-  const ctx: SuggestContext | null = useMemo(() => {
-    if (!state || state.currentSet === 0) return null;
-    const build = (side: Side) => {
-      const row = r.setSystemsList.find((x) => x.side === side && x.set === state.currentSet);
-      const system = row?.current ?? null;
-      const hasLibero = state.teams[side].liberos.length > 0;
-      return { system, reception: system ? r.receptionFor(side, system.code, hasLibero) : null };
-    };
-    return { H: build('H'), A: build('A') };
-  }, [state, r.setSystemsList, r.receptionFor]);
+  const ctx: SuggestContext | null = useMemo(
+    () => (state ? suggestContext(state, r.setSystemsList, r.receptionFor) : null),
+    [state, r.setSystemsList, r.receptionFor],
+  );
 
   const suggestion: Suggestion | null = useMemo(
     () => (enabled && state && ctx ? suggestNext(state, ctx) : null),

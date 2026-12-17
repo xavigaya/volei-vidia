@@ -1047,6 +1047,7 @@
       "openLocal": "Obre el vídeo local",
       "export": "Exporta la revisió (JSON)",
       "replace": "Ja hi ha una revisió feta. Si importes unes deteccions noves, es perdrà. Vols continuar?",
+      "replaceCoded": "Ja hi ha punts codificats a partir d'aquestes jugades. El marcador es conserva, però la correspondència de les jugades noves amb els punts pot canviar. Vols substituir les deteccions?",
       "importErrors": {
         "json": "El fitxer no és un JSON vàlid.",
         "format": "El fitxer no és de deteccions de vidia-vision.",
@@ -1098,7 +1099,54 @@
       "ball": "pilota",
       "keys": "Teclat: Retorn confirma · Supr descarta · ←/→ jugada anterior/següent · P reprodueix · Espai pausa · I/F inici/final aquí · A afegeix · ,/. ±2 s",
       "allSets": "Tots els sets",
-      "onlyPending": "Només pendents"
+      "onlyPending": "Només pendents",
+      "codedLocked": "Aquesta jugada (o les del voltant) ja està codificada al partit: no es pot descartar, moure ni afegir-ne cap abans."
+    },
+    "coder": {
+      "title": "Tocs de la jugada",
+      "progress": "{{done}} de {{total}} tocs complets",
+      "readOnly": "Només lectura",
+      "touch": "Toc {{n}}",
+      "touchOf": "Toc {{n}} de {{total}}",
+      "switchSide": "Canvia d'equip",
+      "skill": "Fonament",
+      "player": "Jugador",
+      "quality": "Qualificació",
+      "pickPlayer": "Tria el jugador (o escriu-ne el dorsal)",
+      "confidence": {
+        "sure": "Segur",
+        "likely": "Proposta",
+        "unknown": "Sense proposta"
+      },
+      "replay": "Torna a veure el toc",
+      "resetTouch": "Recupera la proposta",
+      "removeTouch": "No és un toc",
+      "addTouch": "Afegeix un toc aquí",
+      "winner": "Guanya el punt:",
+      "autoplay": "Reprodueix cada toc",
+      "speed": "Velocitat",
+      "save": "Desa la jugada i continua",
+      "goThere": "Vés-hi",
+      "noContacts": "L'eina no ha trobat cap contacte en aquesta jugada: afegeix-ne els tocs al moment del vídeo.",
+      "keys": "Teclat: ↑/↓ toc · xifres = dorsal (Retrocés esborra) · # + ! - / = o Q W E R T Y qualificació i toc següent · Maj+lletra fonament · C equip · V torna a veure · Esc recupera la proposta · Supr no és un toc · N afegeix un toc · Retorn desa · ←/→ jugada · P reprodueix la jugada · Maj+Supr descarta la jugada",
+      "state": {
+        "coded": "Aquesta jugada ja està codificada al partit.",
+        "earlier": "Per codificar-ne els tocs, primer cal codificar les jugades anteriors d'aquest set (en ordre).",
+        "lineup": "Per codificar-ne els tocs, primer entra l'alineació del set al Marcador.",
+        "open": "Hi ha una jugada a mig codificar al Marcador: acaba-la o desfés-la abans de continuar aquí.",
+        "setOver": "Segons el partit codificat, aquest set ja està acabat: aquesta jugada sobra o n'hi ha una de més abans.",
+        "noset": "Aquesta jugada no té set assignat: no es pot codificar."
+      },
+      "errors": {
+        "empty": "La jugada no té cap toc.",
+        "incomplete": "Falta el jugador o la qualificació del toc {{n}}.",
+        "doubleTouch": "Toc {{n}}: el mateix jugador no pot fer dos tocs seguits.",
+        "afterPoint": "Toc {{n}}: la jugada ja estava acabada amb el toc anterior. Revisa'n la qualificació o elimina aquest toc.",
+        "noWinner": "Indica quin equip guanya el punt.",
+        "mismatch": "Amb aquests tocs guanya el punt {{coded}}, però a l'acta el guanya {{expected}}. Revisa la qualificació dels últims tocs.",
+        "points": "Aquesta jugada no suma exactament un punt al guanyador. Revisa la qualificació dels últims tocs.",
+        "saveFailed": "No s'ha pogut desar ({{error}}). Les correccions es conserven: torna-ho a provar."
+      }
     }
   }
 }

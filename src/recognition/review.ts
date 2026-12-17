@@ -170,6 +170,23 @@ export function workList(det: Detections | null, review: ReviewState, acta: Reco
   return list;
 }
 
+// Les jugades ja codificades al partit (les primeres de cada set) han de
+// continuar sent les mateixes i en el mateix ordre després d'un canvi a la
+// revisió; si no, els punts del partit quedarien lligats a jugades diferents.
+export function codedOrderKept(before: WorkRally[], after: WorkRally[], coded: (set: number) => number): boolean {
+  const firstKeys = (list: WorkRally[], set: number, n: number) =>
+    list.filter((w) => w.set === set && w.index != null).slice(0, n).map((w) => w.key);
+  const sets = new Set(before.map((w) => w.set).filter((x): x is number => x != null));
+  for (const set of sets) {
+    const n = coded(set);
+    if (!n) continue;
+    const a = firstKeys(before, set, n);
+    const b = firstKeys(after, set, n);
+    if (a.length !== b.length || a.some((k, i) => k !== b[i])) return false;
+  }
+  return true;
+}
+
 // Set d'una jugada afegida: el de la jugada anterior (o la següent) en el temps
 export function setAt(list: WorkRally[], t: number): number | null {
   let prev: WorkRally | null = null;

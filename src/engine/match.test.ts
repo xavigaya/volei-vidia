@@ -515,6 +515,17 @@ describe('accions complementàries: només parelles reals', () => {
     expect(s.score).toEqual({ H: 2, A: 1 });
   });
 
+  test('un ace que obre la jugada següent després d’un error de recepció suma el punt', () => {
+    // H serveix: R= del visitant (punt H); H torna a servir i fa ace
+    const s = apply(
+      start('H'),
+      { type: 'action', side: 'H', player: 1, skill: 'S', evaluation: '+' } as MatchEventData,
+      { type: 'action', side: 'A', player: 15, skill: 'R', evaluation: '=' } as MatchEventData,
+      { type: 'action', side: 'H', player: 1, skill: 'S', evaluation: '#' } as MatchEventData,
+    );
+    expect(s.score).toEqual({ H: 2, A: 0 });
+  });
+
   test('atac guanyador i error de defensa: un sol punt', () => {
     const s = apply(
       start('H'),

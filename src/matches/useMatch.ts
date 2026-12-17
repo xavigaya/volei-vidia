@@ -13,7 +13,8 @@ import {
   type MatchState,
 } from '../engine/match';
 import { cached } from '../offline/store';
-import { enqueue, flush, getOps, subscribe, outboxFrozen } from '../offline/outbox';
+import { enqueue, enqueueMany, flush, getOps, subscribe, outboxFrozen } from '../offline/outbox';
+import { addEvents, prepareBatch, type BatchItem } from './batch';
 import { mergePending, type EventRowPayload } from '../offline/queue';
 
 export const MATCH_SELECT =
@@ -46,6 +47,16 @@ function eventToData(ev: MatchEventData): Record<string, unknown> {
 
 export type AppendResult = { ok: true; state: MatchState } | { ok: false; error: EngineError | Error };
 
+// Resum del partit que es desa a la fitxa (sets, parcials i estat)
+function matchSummary(s: MatchState) {
+  return {
+    home_sets: s.setsWon.H,
+    away_sets: s.setsWon.A,
+    set_scores: s.sets.map((x) => ({ h: x.home, a: x.away })),
+    status: s.phase === 'match_over' ? 'finished' : s.currentSet > 0 ? 'live' : 'scheduled',
+  };
+}
+
 export function useMatch(matchId: string) {
   const { user } = useAuth();
   const { isAdmin, canEdit } = useClub();
@@ -57,6 +68,8 @@ export function useMatch(matchId: string) {
   // Dades llegides de la còpia local perquè no hi ha connexió
   const [fromCache, setFromCache] = useState(false);
   const busy = useRef(false);
+  // Augmenta amb cada escriptura local: una recàrrega començada abans queda obsoleta
+  const writes = useRef(0);
 
   // Totes les lectures tenen còpia local per poder treballar sense connexió
   const loadMatch = useCallback(async () => {
@@ -74,7 +87,8 @@ export function useMatch(matchId: string) {
     else setPlayers((r.data ?? []) as MatchPlayer[]);
   }, [matchId]);
 
-  const loadEvents = useCallback(async () => {
+  const loadEvents = useCallback(async (): Promise<void> => {
+    const rev = writes.current;
     const r = await cached(`events:${matchId}`, () =>
       supabase.from('match_events').select('seq, set_number, type, data, video_time, created_at').eq('match_id', matchId).order('seq'),
     );
@@ -84,7 +98,10 @@ export function useMatch(matchId: string) {
     }
     // Es completen amb els canvis locals que encara no s'han enviat
     const server = ((r.data ?? []) as MatchEventRow[]).map((row) => rowToEvent(row));
-    setEvents(mergePending(server, await getOps(), matchId, (row) => rowToEvent(row as unknown as MatchEventRow)));
+    const merged = mergePending(server, await getOps(), matchId, (row) => rowToEvent(row as unknown as MatchEventRow));
+    // Mentrestant s'ha desat alguna cosa al dispositiu: es torna a llegir
+    if (rev !== writes.current) return loadEvents();
+    setEvents(merged);
   }, [matchId]);
 
   // Canvis pendents d'aquest partit (per a l'indicador)
@@ -145,12 +162,7 @@ export function useMatch(matchId: string) {
   const syncSummary = useCallback(
     async (s: MatchState) => {
       if (!match) return;
-      const summary = {
-        home_sets: s.setsWon.H,
-        away_sets: s.setsWon.A,
-        set_scores: s.sets.map((x) => ({ h: x.home, a: x.away })),
-        status: s.phase === 'match_over' ? 'finished' : s.currentSet > 0 ? 'live' : 'scheduled',
-      };
+      const summary = matchSummary(s);
       setMatch((m) => (m ? ({ ...m, ...summary } as MatchWithTeams) : m));
       await enqueue({ kind: 'match_update', matchId: match.id, patch: summary });
     },
@@ -180,7 +192,7 @@ export function useMatch(matchId: string) {
       const newEvent = { ...ev, seq, set, videoTime, at } as MatchEvent;
       next.lastSeq = seq;
       stateRef.current = next;
-      setEvents((list) => [...list, newEvent]);
+      setEvents((list) => addEvents(list, [newEvent]));
       // Es desa a la cua local i s'envia quan hi ha connexió (immediatament si n'hi ha)
       const row: EventRowPayload = {
         match_id: match.id,
@@ -193,6 +205,7 @@ export function useMatch(matchId: string) {
         created_by: user?.id ?? null,
         created_at: at,
       };
+      writes.current += 1;
       busy.current = true;
       await enqueue({ kind: 'insert_event', matchId: match.id, seq, row });
       busy.current = false;
@@ -202,6 +215,51 @@ export function useMatch(matchId: string) {
       return { ok: true, state: next };
     },
     [match, user, syncSummary],
+  );
+
+  // Desa diversos esdeveniments com una unitat (p. ex. una jugada sencera).
+  // Es validen tots amb el motor, es posen a la cua local d'una sola vegada i
+  // només llavors canvia l'estat: si res falla, no se'n desa cap.
+  const appendMany = useCallback(
+    async (items: BatchItem[]): Promise<{ ok: true; state: MatchState } | { ok: false; index: number; error: EngineError | Error }> => {
+      const state = stateRef.current;
+      if (!state || !match) return { ok: false, index: 0, error: new Error('not_loaded') };
+      if (outboxFrozen()) return { ok: false, index: 0, error: new Error('signing_out') };
+      const batch = prepareBatch(state, items);
+      if (!batch.ok) return batch;
+      const ops = batch.events.map((event, i) => ({
+        kind: 'insert_event' as const,
+        matchId: match.id,
+        seq: event.seq,
+        row: {
+          match_id: match.id,
+          club_id: match.club_id,
+          seq: event.seq,
+          set_number: event.set,
+          type: items[i].data.type,
+          data: eventToData(items[i].data),
+          video_time: event.videoTime ?? null,
+          created_by: user?.id ?? null,
+          created_at: event.at!,
+        } satisfies EventRowPayload,
+      }));
+      // El resum del partit va al mateix lot: o tot o res, també si es tanca la sessió
+      const summary = matchSummary(batch.state);
+      writes.current += 1;
+      busy.current = true;
+      try {
+        await enqueueMany([...ops, { kind: 'match_update', matchId: match.id, patch: summary }]);
+      } catch (e) {
+        return { ok: false, index: 0, error: e as Error };
+      } finally {
+        busy.current = false;
+      }
+      stateRef.current = batch.state;
+      setEvents((list) => addEvents(list, batch.events));
+      setMatch((m) => (m ? ({ ...m, ...summary } as MatchWithTeams) : m));
+      return { ok: true, state: batch.state };
+    },
+    [match, user],
   );
 
   const undo = useCallback(async () => {
@@ -309,6 +367,7 @@ export function useMatch(matchId: string) {
     canCode,
     isCoder,
     append,
+    appendMany,
     undo,
     claim,
     setEventTime,
