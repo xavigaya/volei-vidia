@@ -63,6 +63,18 @@ Opcions útils:
 
 Al final de cada anàlisi es mostra el temps de càlcul respecte a la durada del tram. Amb la GPU, el detector de jugadors treballa en mitja precisió.
 
+### Tornar a lligar les jugades sense tornar a analitzar el vídeo
+
+Si l'anàlisi s'ha fet sense saber on comença cada set (o amb una acta incompleta), no cal tornar a analitzar el vídeo. Indica l'inici de cada set a l'app, torna a exportar el paquet i executa:
+
+```powershell
+.\vidia-vision.cmd relink paquet.json "D:\Partits\balafia-farners.deteccions.json"
+```
+
+Es fa servir el que ja hi ha al fitxer de deteccions (contactes, xiulets i pilota): es tornen a agrupar els contactes en jugades, es situen als sets, es lliguen amb l'acta i es recalcula l'equip de cada contacte. Tarda uns segons. Per defecte se substitueix el fitxer de deteccions; amb `--out nou.json` es desa a part. També accepta `--set-starts`.
+
+Si el paquet porta l'acta però no l'inici dels sets, l'anàlisi ja no descarta les jugades: es conserven sense lligar amb l'acta i se n'avisa.
+
 Altres ordres: `.\vidia-vision.cmd info partit.mp4` (resolució, fps, durada, àudio).
 
 > Consell per a la primera prova: un tram de 5 minuts amb `--debug-video` i comprovar que la pista verda coincideix amb la real i que la pilota (cercle groc) la segueix bé.

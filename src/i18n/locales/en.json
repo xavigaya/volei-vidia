@@ -1051,7 +1051,8 @@
       "importErrors": {
         "json": "The file is not valid JSON.",
         "format": "The file is not a vidia-vision detections file.",
-        "no_rallies": "The file has no rallies."
+        "no_rallies": "The file has no rallies.",
+        "no_sets": "The file has contacts but no rallies: the tool probably did not know where each set starts in the video. Set it in Video calibration (Start in the video), export the analysis package again and run “vidia-vision.cmd relink package.json file.deteccions.json”. It takes a few seconds and the video does not need to be analysed again."
       },
       "missingMigration": "To review rallies, run the migration supabase/migrations/0017_vision_reviews.sql.",
       "empty": "No detections imported for this match yet. Analyse the video with vidia-vision and import the .deteccions.json file.",
