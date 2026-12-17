@@ -105,3 +105,20 @@ describe('enviament de la cua', () => {
     expect(await outbox.pendingCount()).toBe(1);
   });
 });
+
+describe('operacions en bloc', () => {
+  test('enqueueMany desa totes les operacions d’una sola vegada', async () => {
+    const outbox = await freshOutbox();
+    await outbox.enqueueMany([op(1), op(2), op(3)]);
+    expect(await outbox.pendingCount()).toBe(3);
+    expect((disk.get('outbox') as unknown[]).length).toBe(3);
+  });
+
+  test('mentre es tanca la sessió no se n’afegeix cap', async () => {
+    const outbox = await freshOutbox();
+    outbox.freezeOutbox(true);
+    await expect(outbox.enqueueMany([op(1), op(2)])).rejects.toThrow('signing_out');
+    expect(disk.get('outbox')).toBeUndefined();
+    outbox.freezeOutbox(false);
+  });
+});

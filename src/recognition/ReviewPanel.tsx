@@ -9,6 +9,7 @@ import { formatTime } from '../video/youtube';
 import { jsonBlob, slug } from './exchange';
 import { rallySequence, type Rally } from './scoresheet';
 import {
+  codedOrderKept,
   emptyReview,
   guessSkills,
   importDetections,
@@ -22,7 +23,8 @@ import {
 } from './review';
 import type { UseRecognition } from './useRecognition';
 import { RallyCoder } from './RallyCoder';
-import { codedPoints, type TouchInput } from './assist';
+import { codedPoints } from './assist';
+import type { Draft } from './RallyCoder';
 
 interface Props {
   m: UseMatch;
@@ -78,7 +80,14 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
   }, [match.id]);
   const changeReview = (f: (rv: ReviewState) => ReviewState) => {
     if (!canEdit) return;
-    setReview((prev) => f(structuredClone(prev)));
+    const nextReview = f(structuredClone(review));
+    // Les jugades ja codificades al partit no es poden canviar d'ordre ni treure
+    const coded = (set: number) => codedPoints(m.state, set);
+    if (!codedOrderKept(list, workList(det, nextReview, acta), coded)) {
+      setMsg({ ok: false, text: t('recognition.review.codedLocked') });
+      return;
+    }
+    setReview(nextReview);
     setSaving('pending');
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => void persist(), 800);
@@ -175,8 +184,9 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
   }, []);
 
   // Codificació dels tocs: esborranys de la sessió i si el codificador és actiu
-  const drafts = useRef(new Map<string, TouchInput[]>());
+  const drafts = useRef(new Map<string, Draft>());
   const [coderReady, setCoderReady] = useState(false);
+  const [coderSaving, setCoderSaving] = useState(false);
   // Jugades que ja tenen accions al partit: no es poden descartar ni moure
   const isCoded = (w: WorkRally) => w.set != null && w.index != null && w.index < codedPoints(m.state, w.set);
 
@@ -210,20 +220,12 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
   const prev = () => setCurrent((i) => Math.max(i - 1, 0));
   const decide = (status: 'ok' | 'rejected') => {
     if (!cur) return;
-    if (status === 'rejected' && isCoded(cur)) {
-      setMsg({ ok: false, text: t('recognition.review.codedLocked') });
-      return;
-    }
     setStatus(cur, status);
     // Amb el filtre de pendents, la jugada desapareix de la llista: no cal avançar
     if (!onlyPending) next();
   };
   const setBound = (which: 'start' | 'end') => {
     if (!cur || now == null) return;
-    if (which === 'start' && isCoded(cur)) {
-      setMsg({ ok: false, text: t('recognition.review.codedLocked') });
-      return;
-    }
     const v = Math.round(now * 10) / 10;
     if (cur.detected) {
       const id = cur.detected.id;
@@ -253,12 +255,6 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
     const start = Math.round(now * 10) / 10;
     const id = Math.random().toString(36).slice(2, 9);
     const set = setFilter === 'all' ? setAt(list, start) : setFilter;
-    // Una jugada afegida abans de les ja codificades les desquadraria
-    const before = list.filter((w) => w.set === set && w.status !== 'rejected' && w.start < start).length;
-    if (set != null && before < codedPoints(m.state, set)) {
-      setMsg({ ok: false, text: t('recognition.review.codedLocked') });
-      return;
-    }
     changeReview((rv) => ({ ...rv, added: [...rv.added, { id, set, start, end: start + 6 }] }));
     setMsg({ ok: true, text: t('recognition.review.addedHelp') });
   };
@@ -272,14 +268,16 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
     // AltGr (Ctrl+Alt a Windows) serveix per escriure símbols com «#»
     const altGr = e.getModifierState?.('AltGraph');
     if ((e.ctrlKey || e.altKey) && !altGr) return;
-    if (coderKeys.current?.(e)) {
+    if (coderSaving || coderKeys.current?.(e)) {
       e.preventDefault();
       return;
     }
     const k = e.key;
+    // Amb el codificador actiu, descartar la jugada demana Maj+Supr
+    const discard = coderReady ? k === 'Delete' && e.shiftKey : k === 'Delete' || k === 'Backspace' || k === 'x' || k === 'X';
     const handled = (() => {
       if (k === 'Enter' && canEdit && !coderReady) decide('ok');
-      else if ((k === 'Delete' || k === 'Backspace' || k === 'x' || k === 'X') && canEdit) decide('rejected');
+      else if (discard && canEdit) decide('rejected');
       else if (k === 'ArrowRight' || k === 'j' || k === 'J') next();
       else if (k === 'ArrowLeft' || k === 'k' || k === 'K') prev();
       else if (k === ' ') player.current?.toggle();
@@ -413,7 +411,7 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                     </div>
                   )}
                   <div className="row wrap rv-buttons">
-                    <button className="btn btn-sm" onClick={prev} title="←">
+                    <button className="btn btn-sm" onClick={prev} disabled={coderSaving} title="←">
                       ◀
                     </button>
                     <button className="btn btn-sm" onClick={() => playRally(cur)} title="P">
@@ -455,7 +453,7 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                         </button>
                       </>
                     )}
-                    <button className="btn btn-sm" onClick={next} title="→">
+                    <button className="btn btn-sm" onClick={next} disabled={coderSaving} title="→">
                       ▶▶
                     </button>
                   </div>
@@ -491,9 +489,12 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                       draftKey={`${det?.importedAt ?? ''}:${cur.key}`}
                       keys={coderKeys}
                       onReady={setCoderReady}
+                      onSaving={setCoderSaving}
                       onSaved={() => {
+                        // Avança una sola vegada, a la jugada que ve després de la desada
+                        const at = visible.findIndex((w) => w.key === cur.key);
                         setStatus(cur, 'ok');
-                        if (!onlyPending) next();
+                        if (!onlyPending && at >= 0) setCurrent(Math.min(at + 1, visible.length - 1));
                       }}
                     />
                   )}
@@ -504,7 +505,7 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
 
             <div className="stack-sm rv-list-col">
               <div className="row wrap">
-                <select value={setFilter} onChange={(e) => { setSetFilter(e.target.value === 'all' ? 'all' : Number(e.target.value)); setCurrent(0); }}>
+                <select value={setFilter} disabled={coderSaving} onChange={(e) => { setSetFilter(e.target.value === 'all' ? 'all' : Number(e.target.value)); setCurrent(0); }}>
                   <option value="all">{t('recognition.review.allSets')}</option>
                   {sets.map((s) => (
                     <option key={s} value={s}>
@@ -514,14 +515,14 @@ export function ReviewPanel({ m, r, canEdit }: Props) {
                   ))}
                 </select>
                 <label className="check small">
-                  <input type="checkbox" checked={onlyPending} onChange={(e) => { setOnlyPending(e.target.checked); setCurrent(0); }} />
+                  <input type="checkbox" checked={onlyPending} disabled={coderSaving} onChange={(e) => { setOnlyPending(e.target.checked); setCurrent(0); }} />
                   {t('recognition.review.onlyPending')}
                 </label>
               </div>
               <ol className="rv-list">
                 {visible.map((w, i) => (
                   <li key={w.key}>
-                    <button className={`rv-item rv-st-${w.status} ${cur?.key === w.key ? 'on' : ''}`} onClick={() => setCurrent(i)}>
+                    <button className={`rv-item rv-st-${w.status} ${cur?.key === w.key ? 'on' : ''}`} disabled={coderSaving} onClick={() => setCurrent(i)}>
                       <span className="rv-mark">{w.status === 'ok' ? '✓' : w.status === 'rejected' ? '✗' : '·'}</span>
                       <span className="mono small">{formatTime(w.start)}</span>
                       <span className="small">

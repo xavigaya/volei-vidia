@@ -876,7 +876,8 @@ input.search { max-width: 260px; }
 .rc-step { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; min-height: 36px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
 .rc-step-n { font-size: 0.75rem; opacity: 0.7; }
 .rc-step.done { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); }
-.rc-step.todo { border-style: dashed; }
+.rc-step.todo { border-style: dashed; border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.rc-step.auto { border-style: dashed; border-color: color-mix(in srgb, var(--brand) 50%, var(--line)); }
 .rc-step.on { background: var(--brand); color: var(--brand-contrast); border-color: var(--brand); border-style: solid; }
 .rc-editor { border-left: 3px solid var(--brand); }
 .rc-players, .rc-evals { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

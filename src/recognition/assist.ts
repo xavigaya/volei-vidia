@@ -22,6 +22,7 @@ import { suggestNext, type Candidate, type SuggestContext, type SuggestedAction 
 export interface TouchInput {
   t: number;
   side?: Side | null; // costat detectat o triat
+  detectedSide?: Side | null; // costat que va detectar l'eina (per recuperar la proposta)
   skill?: Skill | null;
   player?: number | null;
   evaluation?: Evaluation | null;
@@ -149,9 +150,10 @@ export function planRally(state: MatchState, ctx: SuggestContext, touches: Touch
         evaluation: input.evaluation == null,
       },
     });
-    // Per als tocs següents es fa servir el que hi ha (proposat o triat);
-    // una qualificació que falta compta com a neutra
-    if (player != null) rally.push({ side, player, skill, evaluation: input.evaluation ?? '!' });
+    // Per als tocs següents es fa servir el que hi ha (proposat o triat). Un
+    // jugador o una qualificació que falten no aturen la seqüència de fonaments
+    // (0 = dorsal desconegut, que no és al camp; la qualificació compta com a neutra)
+    rally.push({ side, player: player ?? 0, skill, evaluation: input.evaluation ?? '!' });
   });
   proposeClosing(out, touches, winner);
   return out;

@@ -59,6 +59,19 @@ export async function enqueue(op: NewOp): Promise<void> {
   void flush();
 }
 
+// Diverses operacions com una unitat (p. ex. una jugada sencera): es desen
+// totes d'una sola vegada o, si no es pot, cap
+export async function enqueueMany(list: NewOp[]): Promise<void> {
+  if (frozen) throw new Error('signing_out');
+  if (!list.length) return;
+  await load();
+  const next = list.reduce((acc, op) => enqueueOp(acc, { ...op, id: newId() } as Op), ops);
+  if (frozen) throw new Error('signing_out');
+  ops = next;
+  await save();
+  void flush();
+}
+
 async function send(op: Op): Promise<{ message: string; code?: string } | null> {
   switch (op.kind) {
     case 'insert_event': {

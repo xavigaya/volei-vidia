@@ -70,6 +70,13 @@ describe('codificació assistida d\'una jugada', () => {
     expect(plan[1]).toMatchObject({ player: null, confidence: 'unknown' });
   });
 
+  it('sense jugadors triats, la seqüència de fonaments continua', () => {
+    const none: SuggestContext = { H: { system: null, reception: null }, A: { system: null, reception: null } };
+    const sides = ['H', 'A', 'A', 'A'] as const;
+    const plan = planRally(start('H'), none, sides.map((side, i) => ({ t: i, side })));
+    expect(plan.map((p) => p.skill)).toEqual(['S', 'R', 'E', 'A']);
+  });
+
   it('atac bloquejat: proposa A/ i B# amb el guanyador de l\'acta', () => {
     const touches = [
       { t: 10, side: 'H' as const },

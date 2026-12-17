@@ -13,7 +13,8 @@ import {
   type MatchState,
 } from '../engine/match';
 import { cached } from '../offline/store';
-import { enqueue, flush, getOps, subscribe, outboxFrozen } from '../offline/outbox';
+import { enqueue, enqueueMany, flush, getOps, subscribe, outboxFrozen } from '../offline/outbox';
+import { prepareBatch, type BatchItem } from './batch';
 import { mergePending, type EventRowPayload } from '../offline/queue';
 
 export const MATCH_SELECT =
@@ -204,53 +205,44 @@ export function useMatch(matchId: string) {
     [match, user, syncSummary],
   );
 
-  // Desa diversos esdeveniments com una unitat (p. ex. una jugada sencera):
-  // primer es validen tots amb el motor i, si algun falla, no se'n desa cap
+  // Desa diversos esdeveniments com una unitat (p. ex. una jugada sencera).
+  // Es validen tots amb el motor, es posen a la cua local d'una sola vegada i
+  // només llavors canvia l'estat: si res falla, no se'n desa cap.
   const appendMany = useCallback(
-    async (
-      items: { data: MatchEventData; videoTime: number | null }[],
-    ): Promise<{ ok: true; state: MatchState } | { ok: false; index: number; error: EngineError | Error }> => {
+    async (items: BatchItem[]): Promise<{ ok: true; state: MatchState } | { ok: false; index: number; error: EngineError | Error }> => {
       const state = stateRef.current;
       if (!state || !match) return { ok: false, index: 0, error: new Error('not_loaded') };
       if (outboxFrozen()) return { ok: false, index: 0, error: new Error('signing_out') };
-      let next = state;
-      const fresh: { ev: MatchEventData; event: MatchEvent }[] = [];
-      for (let i = 0; i < items.length; i++) {
-        const ev = items[i].data;
-        const set = ev.type === 'lineup' ? next.currentSet + 1 : next.currentSet;
-        try {
-          next = applyEvent(next, ev);
-        } catch (e) {
-          return { ok: false, index: i, error: e as Error };
-        }
-        const seq = state.lastSeq + 1 + i;
-        next.lastSeq = seq;
-        const at = new Date().toISOString();
-        fresh.push({ ev, event: { ...ev, seq, set, videoTime: items[i].videoTime, at } as MatchEvent });
-      }
-      stateRef.current = next;
-      setEvents((list) => [...list, ...fresh.map((f) => f.event)]);
+      const batch = prepareBatch(state, items);
+      if (!batch.ok) return batch;
+      const ops = batch.events.map((event, i) => ({
+        kind: 'insert_event' as const,
+        matchId: match.id,
+        seq: event.seq,
+        row: {
+          match_id: match.id,
+          club_id: match.club_id,
+          seq: event.seq,
+          set_number: event.set,
+          type: items[i].data.type,
+          data: eventToData(items[i].data),
+          video_time: event.videoTime ?? null,
+          created_by: user?.id ?? null,
+          created_at: event.at!,
+        } satisfies EventRowPayload,
+      }));
       busy.current = true;
       try {
-        for (const { ev, event } of fresh) {
-          const row: EventRowPayload = {
-            match_id: match.id,
-            club_id: match.club_id,
-            seq: event.seq,
-            set_number: event.set,
-            type: ev.type,
-            data: eventToData(ev),
-            video_time: event.videoTime ?? null,
-            created_by: user?.id ?? null,
-            created_at: event.at!,
-          };
-          await enqueue({ kind: 'insert_event', matchId: match.id, seq: event.seq, row });
-        }
+        await enqueueMany(ops);
+      } catch (e) {
+        return { ok: false, index: 0, error: e as Error };
       } finally {
         busy.current = false;
       }
-      void syncSummary(next);
-      return { ok: true, state: next };
+      stateRef.current = batch.state;
+      setEvents((list) => [...list, ...batch.events]);
+      void syncSummary(batch.state);
+      return { ok: true, state: batch.state };
     },
     [match, user, syncSummary],
   );
