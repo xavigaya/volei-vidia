@@ -61,6 +61,13 @@ class AnalysisPackage:
                 best = (vt, int(e.get("set", 0)))
         return best[1] if best else None
 
+    @property
+    def has_set_times(self) -> bool:
+        """Si se sap on és cada set al vídeo (inici dels sets o accions codificades amb temps)."""
+        if self.set_starts:
+            return True
+        return any(isinstance(e.get("videoTime"), (int, float)) for e in self.events)
+
     def set_bounds(self, n: int) -> tuple[float | None, float | None]:
         """(inici, final) del set n al vídeo, si se saben. El final és l'inici del set següent."""
         st = self.set_starts.get(n)

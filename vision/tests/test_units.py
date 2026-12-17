@@ -1,6 +1,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from synth import H, W, calibration, calibration_json, camera
 from vidia_vision.audio import detect_onsets, detect_whistles
@@ -185,3 +186,151 @@ def test_above_net_marks_rallies_without_ball_over_the_net():
     _above_net(segs, path, lambda t: cal)
     assert segs[0].above_net == 5 and segs[0].plausible
     assert segs[1].above_net == 0 and not segs[1].plausible
+
+
+def _detections_and_package(tmp_path, set_starts=None, acta=None):
+    """Deteccions d'una anàlisi feta amb l'acta però sense saber on comença cada set."""
+    from vidia_vision.ball import Candidate  # noqa: F401
+
+    cal = calibration(P)
+    over = cal.court_to_image(np.array([[4.5, 9.0]]), z=4.0)[0]
+    times = [20.0, 60.0, 100.0]  # tres jugades, amb la pilota per sobre de la xarxa
+    contacts = []
+    for t in times:
+        # Servei des del fons proper i recepció al camp llunyà
+        contacts.append({"t": t, "x": 100.0, "y": 100.0, "score": 0.9, "audio": True, "visual": True, "track": 1, "side": "near", "u": 4.0, "v": 1.0})
+        contacts.append({"t": t + 1.2, "x": 120.0, "y": 90.0, "score": 0.9, "audio": True, "visual": True, "track": 2, "side": "far", "u": 4.0, "v": 15.0})
+    ball = [[t + k / 30, float(over[0]), float(over[1]), 0.9] for t in times for k in range(5)]
+    det = {
+        "format": "volei-vidia/vision-detections", "version": 1,
+        "tool": {"name": "vidia-vision", "version": "0"},
+        "video": {"name": "v.mp4", "width": W, "height": H, "fps": 30, "duration": 200.0},
+        "range": {"start": 0.0, "end": 200.0},
+        "audio": {"onsets": [], "whistles": [[t - 3, t - 2.5] for t in times]},
+        "ball": ball, "players": [], "contacts": contacts, "rallies": [], "acta": {}, "elapsed": 100.0,
+    }
+    point = lambda i: {"index": i, "server": "H", "serverPlayer": 7, "winner": "H", "before": {"h": i, "a": 0}, "after": {"h": i + 1, "a": 0}}
+    cal_json = calibration_json(P)
+    if set_starts:
+        cal_json["setStarts"] = set_starts
+    pkg = {
+        "format": "volei-vidia/analysis-package", "version": 1,
+        "calibrations": [cal_json],
+        "rallies": acta if acta is not None else {"1": [point(i) for i in range(3)]},
+    }
+    f = tmp_path / "p.json"
+    f.write_text(json.dumps(pkg))
+    return det, load_package(f)
+
+
+def test_without_set_starts_rallies_are_kept_unlinked(tmp_path):
+    from vidia_vision.pipeline import relink
+
+    det, pkg = _detections_and_package(tmp_path)
+    out = relink(pkg, det, progress=lambda m: None)
+    # Abans es descartaven totes; ara es conserven, sense set ni punt de l'acta
+    assert len(out["rallies"]) == 3
+    assert all(r["set"] is None and r["index"] is None for r in out["rallies"])
+
+
+def test_relink_with_set_starts_links_the_acta(tmp_path):
+    from vidia_vision.pipeline import relink
+
+    det, pkg = _detections_and_package(tmp_path, set_starts={"1": 10})
+    msgs = []
+    out = relink(pkg, det, progress=msgs.append)
+    assert [(r["set"], r["index"], r["server"], r["winner"]) for r in out["rallies"]] == [(1, i, "H", "H") for i in range(3)]
+    # L'equip de cada contacte es calcula amb el costat de la càmera del set (local a prop)
+    assert [c["side"] for c in out["contacts"][:2]] == ["H", "A"]
+    assert out["ball"] == det["ball"] and out["contacts"] != det["contacts"]
+
+
+def test_with_set_starts_rallies_before_the_first_set_are_discarded(tmp_path):
+    from vidia_vision.pipeline import relink
+
+    # Primer set al segon 150: les tres jugades són escalfament i no compten (com abans)
+    det, pkg = _detections_and_package(tmp_path, set_starts={"1": 150})
+    out = relink(pkg, det, progress=lambda m: None)
+    assert out["rallies"] == []
+
+
+def test_rallies_discarded_by_the_acta_are_not_recovered(tmp_path):
+    from vidia_vision.pipeline import relink
+
+    # L'acta del set 1 no té cap punt: match_acta descarta les tres jugades
+    det, pkg = _detections_and_package(tmp_path, set_starts={"1": 10}, acta={"1": []})
+    out = relink(pkg, det, progress=lambda m: None)
+    assert out["rallies"] == []
+    assert out["acta"]["1"]["kept"] == 0
+
+
+def test_relink_contacts_outside_the_sets_use_the_camera_side(tmp_path):
+    from vidia_vision.pipeline import relink
+
+    # El primer set passa a començar al segon 30: el contacte del segon 20 ja no és de cap set
+    det, pkg = _detections_and_package(tmp_path, set_starts={"1": 30})
+    det["contacts"][0]["side"] = "H"
+    out = relink(pkg, det, progress=lambda m: None)
+    assert out["contacts"][0]["side"] == "near"
+    assert out["contacts"][1]["side"] == "far"
+
+
+def test_without_acta_rallies_below_the_net_are_discarded(tmp_path):
+    from vidia_vision.pipeline import relink
+
+    # Una quarta candidata sense la pilota per sobre de la xarxa (moviment entre punts)
+    for starts in (None, {"1": 10}):
+        det, pkg = _detections_and_package(tmp_path, set_starts=starts, acta={})
+        det["contacts"] += [
+            {"t": 140.0, "x": 100.0, "y": 100.0, "score": 0.9, "audio": True, "visual": True, "track": 1, "side": "near", "u": 4.0, "v": 1.0},
+            {"t": 141.2, "x": 120.0, "y": 90.0, "score": 0.9, "audio": True, "visual": True, "track": 2, "side": "far", "u": 4.0, "v": 15.0},
+        ]
+        out = relink(pkg, det, progress=lambda m: None)
+        assert [r["start"] < 120 for r in out["rallies"]] == [True, True, True]
+
+
+def test_save_keeps_the_original_if_the_replacement_fails(tmp_path, monkeypatch):
+    import os
+
+    from vidia_vision import pipeline
+
+    f = tmp_path / "v.deteccions.json"
+    f.write_text('{"vell": 1}')
+    other = tmp_path / "v.deteccions.json.tmp"  # fitxer aliè amb un nom semblant
+    other.write_text("aliè")
+
+    def fail(*_):
+        raise OSError("disc ple")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError):
+        pipeline.save({"nou": 1}, str(f))
+    assert json.loads(f.read_text(encoding="utf-8")) == {"vell": 1}
+    assert other.read_text() == "aliè"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["v.deteccions.json", "v.deteccions.json.tmp"]
+
+
+def test_save_replaces_the_file_without_leaving_a_temporary_one(tmp_path):
+    from vidia_vision.pipeline import save
+
+    f = tmp_path / "v.deteccions.json"
+    f.write_text("{}")
+    save({"rallies": [1]}, str(f))
+    assert json.loads(f.read_text(encoding="utf-8")) == {"rallies": [1]}
+    assert [p.name for p in tmp_path.iterdir()] == ["v.deteccions.json"]
+
+
+def test_cli_relink_writes_the_new_file(tmp_path):
+    from vidia_vision.cli import main
+
+    det, _ = _detections_and_package(tmp_path, set_starts={"1": 10})
+    d = tmp_path / "v.deteccions.json"
+    d.write_text(json.dumps(det))
+    out = tmp_path / "nou.json"
+    assert main(["relink", str(tmp_path / "p.json"), str(d), "--out", str(out)]) == 0
+    assert len(json.loads(out.read_text(encoding="utf-8"))["rallies"]) == 3
+    # Amb --set-starts, sense haver de tornar a exportar el paquet
+    det2, _ = _detections_and_package(tmp_path)
+    d.write_text(json.dumps(det2))
+    assert main(["relink", str(tmp_path / "p.json"), str(d), "--set-starts", "0:10"]) == 0
+    assert [r["index"] for r in json.loads(d.read_text(encoding="utf-8"))["rallies"]] == [0, 1, 2]

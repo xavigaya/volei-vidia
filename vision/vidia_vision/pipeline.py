@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -12,9 +14,9 @@ import numpy as np
 
 from . import __version__
 from .audio import analyze_audio
-from .ball import BallDetector, ball_path, expected_diameter_fn, link_tracks, mask_players
-from .calibration import Calibration, calibration_at
-from .contacts import attribute, fuse, trajectory_breaks
+from .ball import BallDetector, Candidate, ball_path, expected_diameter_fn, link_tracks, mask_players
+from .calibration import Calibration, calibration_at, side_of_v
+from .contacts import Contact, attribute, fuse, trajectory_breaks
 from .media import audio_mono, frames, video_info
 from .package import AnalysisPackage
 from .players import Tracker, on_court
@@ -127,36 +129,9 @@ def analyze(pkg: AnalysisPackage, video: str, opts: Options, progress: Callable[
         return pkg.near_side(set_no, t) if set_no else None
 
     attribute(contacts, players, path, near_for)
-    segs = segment(contacts, aev.whistles)
-    _above_net(segs, path, cal_for)
-    implausible = [s for s in segs if not s.plausible]
-    if not pkg.rallies:
-        # Sense acta, es descarten directament les que no passen per sobre de la xarxa
-        segs = [s for s in segs if s.plausible]
-    if implausible:
-        progress(f"  {len(implausible)} candidates sense la pilota per sobre de la xarxa (moviment entre punts)" + ("" if pkg.rallies else ": descartades"))
-    assign_sets(segs, pkg.set_at)
-    # Final del vídeo: l'últim set acaba amb el vídeo
-    def bounds(n: int):
-        st, en = pkg.set_bounds(n)
-        return st, (en if en is not None or st is None else info.duration)
-
-    report = match_acta(segs, pkg.rallies, bounds=bounds, analysed=(opts.start, end)) if pkg.rallies else {}
-    segs = [s for s in segs if s.set is not None or not pkg.rallies]
-    progress(f"Contactes: {len(contacts)} · jugades: {len(segs)}")
-    if not pkg.rallies:
-        progress("  (El paquet no porta l'acta: sense el nombre de punts, el servidor ni el guanyador de cada jugada.)")
+    segs, report = link_rallies(pkg, contacts, aev.whistles, path, cal_for, (opts.start, end), info.duration, progress)
     dur = max(end - opts.start, 1e-6)
     progress(f"Temps de càlcul: {time.time() - t0:.0f} s ({(time.time() - t0) / dur:.1f}× la durada del tram)")
-    if pkg.rallies and not pkg.set_starts:
-        progress("  No se sap on comença cada set al vídeo: indica-ho a l'app (Calibració del vídeo) o amb --set-starts.")
-    for set_no, r in sorted(report.items()):
-        if r.get("partial") and r["missing"] is None and r["kept"] == r["found"] and not any(s.index is not None and s.set == set_no for s in segs):
-            progress(f"  Set {set_no}: {r['found']} jugades trobades (el tram no inclou l'inici del set: no es lliguen amb l'acta)")
-        elif r.get("partial"):
-            progress(f"  Set {set_no}: {r['found']} jugades trobades i lligades amb l'acta des de l'inici del set (tram parcial, l'acta en té {r['expected']})")
-        else:
-            progress(f"  Set {set_no}: {r['found']} jugades trobades, {r['expected']} segons l'acta" + (f" (en falten {r['missing']})" if r["missing"] else ""))
 
     return {
         "format": "volei-vidia/vision-detections",
@@ -174,25 +149,112 @@ def analyze(pkg: AnalysisPackage, video: str, opts: Options, progress: Callable[
             for tr in players
         ],
         "contacts": [{k: (round(v, 3) if isinstance(v, float) else v) for k, v in asdict(c).items()} for c in contacts],
-        "rallies": [
-            {
-                "set": s.set,
-                "index": s.index,
-                "start": round(s.start, 3),
-                "end": round(s.end, 3),
-                "contacts": s.contacts,
-                "whistle": s.whistle,
-                "aboveNet": s.above_net,
-                "server": s.server,
-                "serverPlayer": s.server_player,
-                "winner": s.winner,
-                "scoreBefore": list(s.score_before) if s.score_before else None,
-            }
-            for s in segs
-        ],
+        "rallies": rallies_json(segs),
         "acta": {str(k): v for k, v in report.items()},
         "elapsed": round(time.time() - t0, 1),
     }
+
+
+def link_rallies(pkg: AnalysisPackage, contacts: list, whistles, path, cal_for, analysed: tuple[float, float], duration: float, progress=_progress):
+    """Últim pas de l'anàlisi: agrupa els contactes en jugades, les situa als sets i les lliga amb l'acta.
+
+    Si el paquet porta l'acta però no se sap on comença cada set al vídeo, les jugades es
+    conserven sense lligar (abans es descartaven totes) i s'avisa de com arreglar-ho.
+    """
+    segs = segment(contacts, whistles)
+    _above_net(segs, path, cal_for)
+    implausible = [s for s in segs if not s.plausible]
+    if implausible:
+        progress(
+            f"  {len(implausible)} candidates sense la pilota per sobre de la xarxa (moviment entre punts)"
+            + ("" if pkg.rallies else ": descartades")
+        )
+    assign_sets(segs, pkg.set_at)
+
+    # Final del vídeo: l'últim set acaba amb el vídeo
+    def bounds(n: int):
+        st, en = pkg.set_bounds(n)
+        return st, (en if en is not None or st is None else duration)
+
+    report = match_acta(segs, pkg.rallies, bounds=bounds, analysed=analysed) if pkg.rallies else {}
+    if pkg.rallies and pkg.has_set_times:
+        # Amb l'acta i els sets situats: les de fora dels sets (escalfament, pauses) no compten
+        segs = [s for s in segs if s.set is not None and not s.dropped]
+    else:
+        # Sense acta, o sense saber on és cada set: les que passen per sobre de la xarxa, sense lligar
+        segs = [s for s in segs if s.plausible and not s.dropped]
+    progress(f"Contactes: {len(contacts)} · jugades: {len(segs)}")
+    if not pkg.rallies:
+        progress("  (El paquet no porta l'acta: sense el nombre de punts, el servidor ni el guanyador de cada jugada.)")
+    unlinked = sum(1 for s in segs if s.set is None)
+    if pkg.rallies and unlinked:
+        progress(
+            f"  ! {unlinked} jugades sense set: no se sap on comença cada set al vídeo. Indica-ho a l'app "
+            "(Calibració del vídeo → Inici al vídeo) i torna a exportar el paquet, o fes servir --set-starts. "
+            "Després, `vidia-vision relink` les torna a lligar en pocs segons, sense tornar a analitzar el vídeo."
+        )
+    for set_no, r in sorted(report.items()):
+        if r.get("partial") and r["missing"] is None and r["kept"] == r["found"] and not any(s.index is not None and s.set == set_no for s in segs):
+            progress(f"  Set {set_no}: {r['found']} jugades trobades (el tram no inclou l'inici del set: no es lliguen amb l'acta)")
+        elif r.get("partial"):
+            progress(f"  Set {set_no}: {r['found']} jugades trobades i lligades amb l'acta des de l'inici del set (tram parcial, l'acta en té {r['expected']})")
+        else:
+            progress(f"  Set {set_no}: {r['found']} jugades trobades, {r['expected']} segons l'acta" + (f" (en falten {r['missing']})" if r["missing"] else ""))
+    return segs, report
+
+
+def rallies_json(segs) -> list[dict]:
+    return [
+        {
+            "set": s.set,
+            "index": s.index,
+            "start": round(s.start, 3),
+            "end": round(s.end, 3),
+            "contacts": s.contacts,
+            "whistle": s.whistle,
+            "aboveNet": s.above_net,
+            "server": s.server,
+            "serverPlayer": s.server_player,
+            "winner": s.winner,
+            "scoreBefore": list(s.score_before) if s.score_before else None,
+        }
+        for s in segs
+    ]
+
+
+def relink(pkg: AnalysisPackage, det: dict, progress: Callable[[str], None] = _progress) -> dict:
+    """Torna a fer l'últim pas a partir d'unes deteccions ja calculades i d'un paquet (p. ex. amb
+    l'inici dels sets o l'acta que faltaven). No cal el vídeo: tarda segons en lloc d'hores."""
+    if det.get("format") != "volei-vidia/vision-detections":
+        raise ValueError("no és un fitxer de deteccions de vidia-vision")
+    t0 = time.time()
+    video = det.get("video") or {}
+    rng = det.get("range") or {}
+    duration = float(video.get("duration") or rng.get("end") or 0.0)
+    analysed = (float(rng.get("start") or 0.0), float(rng.get("end") or duration))
+    cal_for = CalLookup(pkg, int(video.get("width") or 1280), int(video.get("height") or 720))
+    fields = {f for f in Contact.__dataclass_fields__}
+    contacts = [Contact(**{k: v for k, v in c.items() if k in fields}) for c in det.get("contacts", [])]
+    # Equip de cada contacte amb el costat de la càmera del seu set; fora dels sets, costat de la
+    # càmera, com fa l'anàlisi (contacts.attribute)
+    for c in contacts:
+        if c.v is None:
+            continue
+        set_no = pkg.set_at(c.t)
+        if set_no:
+            c.side = side_of_v(c.v, pkg.near_side(set_no, c.t))
+        else:
+            c.side = "near" if c.v < 9 else "far"
+    path = [Candidate(float(b[0]), float(b[1]), float(b[2]), 0.0, float(b[3])) for b in det.get("ball", [])]
+    whistles = [(float(a), float(b)) for a, b in (det.get("audio") or {}).get("whistles", [])]
+    segs, report = link_rallies(pkg, contacts, whistles, path, cal_for, analysed, duration, progress)
+    out = dict(det)
+    out["tool"] = {"name": "vidia-vision", "version": __version__}
+    out["contacts"] = [{k: (round(v, 3) if isinstance(v, float) else v) for k, v in asdict(c).items()} for c in contacts]
+    out["rallies"] = rallies_json(segs)
+    out["acta"] = {str(k): v for k, v in report.items()}
+    out["elapsed"] = round(float(det.get("elapsed") or 0.0) + time.time() - t0, 1)
+    return out
 
 
 def _above_net(segs, path, cal_for, margin_px: float = 8.0) -> None:
@@ -238,4 +300,15 @@ def _draw_debug(writer, img: np.ndarray, cal: Calibration, cands, tracker: Track
 
 
 def save(result: dict, path: str) -> None:
-    Path(path).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    """Desa els resultats sense perdre el fitxer anterior si l'escriptura falla a mig camí:
+    s'escriu un fitxer temporal al mateix directori i després substitueix l'original."""
+    dest = Path(path)
+    # Nom temporal únic: no trepitja cap fitxer existent ni una altra execució simultània
+    fd, name = tempfile.mkstemp(prefix=dest.name + ".", suffix=".tmp", dir=dest.parent)
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(result, ensure_ascii=False, indent=1))
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)

@@ -1051,7 +1051,8 @@
       "importErrors": {
         "json": "El archivo no es un JSON válido.",
         "format": "El archivo no es de detecciones de vidia-vision.",
-        "no_rallies": "El archivo no tiene ninguna jugada."
+        "no_rallies": "El archivo no tiene ninguna jugada.",
+        "no_sets": "El archivo tiene contactos pero ninguna jugada: seguramente la herramienta no sabía dónde empieza cada set en el vídeo. Indícalo en Calibración del vídeo (Inicio en el vídeo), vuelve a exportar el paquete de análisis y ejecuta «vidia-vision.cmd relink paquete.json archivo.deteccions.json». Tarda unos segundos y no hace falta volver a analizar el vídeo."
       },
       "missingMigration": "Para revisar las jugadas hay que ejecutar la migración supabase/migrations/0017_vision_reviews.sql.",
       "empty": "Todavía no se han importado detecciones para este partido. Analiza el vídeo con vidia-vision e importa el archivo .deteccions.json.",

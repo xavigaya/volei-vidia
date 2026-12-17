@@ -259,6 +259,7 @@ L'eina és a la carpeta `vision/` del repositori (instal·lació i ús a `vision
 - **Contactes**: trencament de la trajectòria (falla l'ajust parabòlic local i canvia la direcció), confirmat pel so; un trencament sense so només compta si és fort.
 - **Jugades**: xiulet + contactes; amb l'acta, s'ajusten al nombre de punts de cada set i reben servidor (equip i dorsal) i guanyador.
 - **Sortida**: `volei-vidia/vision-detections` (cops, xiulets, pilota, jugadors, contactes, jugades i quadre de punts trobats per set) i, opcionalment, un vídeo de revisió amb les deteccions dibuixades.
+- **Tornar a lligar** (`vidia-vision relink paquet.json deteccions.json`): repeteix només l'últim pas (jugades, sets, acta i equip de cada contacte) a partir d'un fitxer de deteccions i un paquet nou, sense el vídeo; tarda segons. Si el paquet porta l'acta però no se sap on comença cada set, les jugades es conserven sense lligar (abans es descartaven totes) i l'app explica com arreglar-ho si un fitxer té contactes però cap jugada.
 - **Proves**: un vídeo sintètic amb pista, pilota, cops i xiulets, amb resultat conegut (es detecten tots els contactes reals de les tres jugades i com a molt un fals positiu per jugada).
 
 ### 6.5 Sortida de la fase 1

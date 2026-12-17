@@ -1051,7 +1051,8 @@
       "importErrors": {
         "json": "El fitxer no és un JSON vàlid.",
         "format": "El fitxer no és de deteccions de vidia-vision.",
-        "no_rallies": "El fitxer no té cap jugada."
+        "no_rallies": "El fitxer no té cap jugada.",
+        "no_sets": "El fitxer té contactes però cap jugada: segurament l'eina no sabia on comença cada set al vídeo. Indica-ho a Calibració del vídeo (Inici al vídeo), torna a exportar el paquet d'anàlisi i executa «vidia-vision.cmd relink paquet.json fitxer.deteccions.json». Tarda uns segons i no cal tornar a analitzar el vídeo."
       },
       "missingMigration": "Per revisar les jugades cal executar la migració supabase/migrations/0017_vision_reviews.sql.",
       "empty": "Encara no s'han importat deteccions per a aquest partit. Analitza el vídeo amb vidia-vision i importa el fitxer .deteccions.json.",

@@ -34,6 +34,8 @@ class Segment:
     # Tota jugada en té (com a mínim, el servei creua la xarxa); entre punts, quan es bota
     # la pilota o es torna a l'equip que serveix, gairebé mai. None = no calculat.
     above_net: int | None = None
+    # Descartada en ajustar-la al nombre de punts de l'acta (en sobrava)
+    dropped: bool = False
 
     @property
     def plausible(self) -> bool:
@@ -145,7 +147,8 @@ def match_acta(
             kept = [s for s in found if id(s) in keep_ids]
             for s in found:
                 if id(s) not in keep_ids:
-                    s.set = None  # descartat
+                    s.set = None
+                    s.dropped = True
         for i, (s, r) in enumerate(zip(kept, rallies)):
             s.index = i
             s.server = r.server

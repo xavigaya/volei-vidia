@@ -4,6 +4,7 @@
   vidia-vision info VIDEO
   vidia-vision analyze PAQUET.json --video VIDEO [--out deteccions.json] [--start S] [--end S]
                        [--debug-video depuracio.mp4] [--no-players] [--device cuda|cpu]
+  vidia-vision relink PAQUET.json DETECCIONS.json [--out nou.json] [--set-starts 1:20,29:45]
 """
 
 from __future__ import annotations
@@ -46,6 +47,14 @@ def main(argv: list[str] | None = None) -> int:
     p_an.add_argument("--players-fps", type=float, default=5.0, help="deteccions de jugadors per segon (per defecte 5)")
     p_an.add_argument("--device", choices=["cuda", "cpu"], help="on s'executa el detector (per defecte, la GPU si n'hi ha)")
     p_an.add_argument("--set-starts", help="moment del vídeo en què comença cada set, separats per comes (p. ex. 1:20,29:45,58:10)")
+    p_re = sub.add_parser(
+        "relink",
+        help="torna a lligar les jugades d'unes deteccions ja fetes amb un paquet nou (sense tornar a analitzar el vídeo)",
+    )
+    p_re.add_argument("package", help="paquet d'anàlisi exportat des de l'app (.json)")
+    p_re.add_argument("detections", help="fitxer de deteccions d'una anàlisi anterior (.deteccions.json)")
+    p_re.add_argument("--out", help="fitxer de resultats (per defecte, se substitueix el de deteccions)")
+    p_re.add_argument("--set-starts", help="moment del vídeo en què comença cada set, separats per comes (p. ex. 1:20,29:45,58:10)")
     args = ap.parse_args(argv)
 
     if args.cmd == "check":
@@ -60,17 +69,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{i.path}\n  {i.width}×{i.height} · {i.fps:.2f} fps · {i.duration / 60:.1f} min · àudio: {'sí' if i.has_audio else 'no'}")
         return 0
 
-    if args.cmd == "analyze":
+    if args.cmd in ("analyze", "relink"):
         from .package import load_package
-        from .pipeline import Options, analyze, save
 
         try:
             pkg = load_package(args.package)
         except Exception as e:  # noqa: BLE001
             print(f"Error en llegir el paquet: {e}", file=sys.stderr)
-            return 2
-        if not Path(args.video).exists():
-            print(f"No es troba el vídeo: {args.video}", file=sys.stderr)
             return 2
         if args.set_starts:
             try:
@@ -79,6 +84,29 @@ def main(argv: list[str] | None = None) -> int:
                 print("--set-starts: format no vàlid (exemple: 1:20,29:45,58:10)", file=sys.stderr)
                 return 2
             pkg.set_starts = {i + 1: float(t) for i, t in enumerate(times) if t is not None}
+
+    if args.cmd == "relink":
+        import json
+
+        from .pipeline import relink, save
+
+        try:
+            det = json.loads(Path(args.detections).read_text(encoding="utf-8"))
+            result = relink(pkg, det)
+        except Exception as e:  # noqa: BLE001
+            print(f"Error en llegir les deteccions: {e}", file=sys.stderr)
+            return 2
+        out = args.out or args.detections
+        save(result, out)
+        print(f"Resultats desats a {out}")
+        return 0
+
+    if args.cmd == "analyze":
+        from .pipeline import Options, analyze, save
+
+        if not Path(args.video).exists():
+            print(f"No es troba el vídeo: {args.video}", file=sys.stderr)
+            return 2
         out = args.out or str(Path(args.video).with_suffix("")) + ".deteccions.json"
         opts = Options(
             start=_parse_time(args.start) or 0.0,

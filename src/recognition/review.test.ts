@@ -100,3 +100,12 @@ describe('jugades ja codificades', () => {
   });
 });
 
+describe('fitxer sense jugades', () => {
+  it('amb contactes però sense jugades, explica que falta l\'inici dels sets', () => {
+    const base = { format: 'volei-vidia/vision-detections', version: 1, rallies: [] };
+    const r = importDetections(JSON.stringify({ ...base, contacts: [{ t: 1, audio: true }] }));
+    expect(r).toEqual({ ok: false, error: 'no_sets' });
+    expect(importDetections(JSON.stringify({ ...base, contacts: [] }))).toEqual({ ok: false, error: 'no_rallies' });
+  });
+});
+

@@ -65,7 +65,9 @@ export const emptyReview = (): ReviewState => ({ rallies: {}, added: [] });
 // ---------------------------------------------------------------------
 // Importació
 // ---------------------------------------------------------------------
-export type ImportError = 'json' | 'format' | 'no_rallies';
+// no_sets: hi ha contactes però cap jugada (versions antigues de vidia-vision les
+// descartaven totes si el paquet portava l'acta però no l'inici de cada set)
+export type ImportError = 'json' | 'format' | 'no_rallies' | 'no_sets';
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -106,7 +108,7 @@ export function importDetections(text: string): { ok: true; detections: Detectio
         })),
     });
   });
-  if (!rallies.length) return { ok: false, error: 'no_rallies' };
+  if (!rallies.length) return { ok: false, error: contacts.length ? 'no_sets' : 'no_rallies' };
   const v = raw.video as Record<string, unknown> | undefined;
   const tool = raw.tool as Record<string, unknown> | undefined;
   return {
