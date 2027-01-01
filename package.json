@@ -18,7 +18,7 @@
   "dependencies": {
     "@capacitor/core": "^9.2.0",
     "@capacitor/filesystem": "^9.0.0",
-    "@capacitor/share": "^9.0.2",
+    "@capacitor/share": "^9.0.3",
     "@supabase/supabase-js": "^2.50.0",
     "i18next": "^25.2.0",
     "pdfjs-dist": "^4.10.38",
